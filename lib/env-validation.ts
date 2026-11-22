@@ -40,9 +40,17 @@ const requiredEnvVars: EnvVarConfig[] = [
   { name: 'RAZORPAY_KEY_SECRET', required: false }, // Optional - has mock mode
   { name: 'RAZORPAY_WEBHOOK_SECRET', required: false }, // Optional
   
+  // Pusher (real-time sync) — optional but needed for real-time features
+  { name: 'PUSHER_APP_ID', required: false },
+  { name: 'PUSHER_KEY', required: false },
+  { name: 'PUSHER_SECRET', required: false },
+  { name: 'PUSHER_CLUSTER', required: false },
+  
   // Client-safe variables (exposed to browser)
   { name: 'NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME', required: false, clientSafe: true },
   { name: 'NEXT_PUBLIC_SOCKET_URL', required: false, clientSafe: true },
+  { name: 'NEXT_PUBLIC_PUSHER_KEY', required: false, clientSafe: true },
+  { name: 'NEXT_PUBLIC_PUSHER_CLUSTER', required: false, clientSafe: true },
 ];
 
 export function validateEnvironmentVariables(): void {

@@ -52,6 +52,26 @@ export async function GET(req: NextRequest) {
             year: selectedItem.year ?? selectedItem.releaseDate?.getFullYear() ?? null,
             type: selectedMovie ? "movie" : "series",
           });
+        } else if (/^\d+$/.test(selectedMovieId)) {
+          // If not found in local DB, fetch from TMDB
+          try {
+            const tmdbResponse = await fetch(
+              `https://api.themoviedb.org/3/movie/${selectedMovieId}?api_key=${process.env.TMDB_API_KEY}`
+            );
+            if (tmdbResponse.ok) {
+              const tmdbData = await tmdbResponse.json();
+              items.unshift({
+                id: selectedMovieId, // Use tmdbId as id
+                tmdbId: Number(selectedMovieId),
+                title: tmdbData.title,
+                year: tmdbData.release_date ? new Date(tmdbData.release_date).getFullYear() : null,
+                type: "movie",
+                posterUrl: tmdbData.poster_path ? `https://image.tmdb.org/t/p/w500${tmdbData.poster_path}` : null,
+              });
+            }
+          } catch (tmdbError) {
+            console.error("Failed to fetch from TMDB:", tmdbError);
+          }
         }
       }
     }

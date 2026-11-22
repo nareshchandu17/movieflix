@@ -97,7 +97,9 @@ export default async function WatchPage({
         ]);
 
         const usProviders = (providersData as any)?.results?.US || {};
-        contentData.providers = usProviders;
+        if (contentData) {
+          contentData.providers = usProviders;
+        }
 
         const videos = (videoData as any).results || [];
         const trailer = videos.find((v: any) => v.type === 'Trailer' && v.site === 'YouTube') 

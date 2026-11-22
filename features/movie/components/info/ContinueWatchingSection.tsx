@@ -5,21 +5,73 @@ import Link from "next/link";
 import Image from "next/image";
 import { useWatchProgress } from "@/lib/useWatchProgress";
 import SectionHeader from "@/features/shared/components/layout/SectionHeader";
+import { useSession } from "next-auth/react";
 
 const ContinueWatchingSection = () => {
-  const { getContinueWatching, isHydrated } = useWatchProgress();
+  const { getContinueWatching, isHydrated, isAuthenticated } = useWatchProgress();
+  const { status } = useSession();
   const [continueWatching, setContinueWatching] = useState<any[]>([]);
+  const [needsProfileSelection, setNeedsProfileSelection] = useState(false);
 
   useEffect(() => {
-    if (isHydrated) {
-      setContinueWatching(getContinueWatching());
-    }
-  }, [isHydrated]);
+    if (!isHydrated) return;
 
-  // Only render if there are items to display
-  if (!isHydrated || continueWatching.length === 0) {
-    return null;
+    if (!isAuthenticated) {
+      setNeedsProfileSelection(false);
+      return;
+    }
+
+    // Check the history/continue endpoint to detect missing profile state
+    // (useWatchProgress fetches /api/watch-progress which is user-scoped,
+    // but profile selection state comes from /api/history/continue)
+    fetch('/api/history/continue?limit=1')
+      .then(async (res) => {
+        if (res.status === 400) {
+          // 400 = no active profile
+          setNeedsProfileSelection(true);
+          return;
+        }
+        if (res.ok) {
+          const data = await res.json();
+          const noProfile = data.message?.toLowerCase().includes('no active profile');
+          setNeedsProfileSelection(!!noProfile);
+        }
+      })
+      .catch(() => {
+        // Network error — don't show a spurious profile prompt
+        setNeedsProfileSelection(false);
+      });
+
+    getContinueWatching().then(setContinueWatching).catch(() => {});
+  }, [isHydrated, isAuthenticated, getContinueWatching]);
+
+  // Not yet hydrated
+  if (!isHydrated) return null;
+
+  // Authenticated but no profile selected → show guidance
+  if (isAuthenticated && needsProfileSelection) {
+    return (
+      <div className="py-12">
+        <SectionHeader title="">
+          <h2 className="text-2xl font-bold text-white">Continue Watching</h2>
+        </SectionHeader>
+        <div className="flex flex-col items-center justify-center py-12 space-y-4 bg-gray-900/40 rounded-xl border border-gray-700/50">
+          <p className="text-gray-300 text-base">
+            Select a profile to see your watch progress
+          </p>
+          <Link
+            href="/profiles/select"
+            className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded transition-colors"
+          >
+            Choose Profile
+          </Link>
+        </div>
+      </div>
+    );
   }
+
+  // No items to show (and no profile issue) — stay silent
+  if (continueWatching.length === 0) return null;
 
   return (
     <div className="py-12">
@@ -90,4 +142,3 @@ const ContinueWatchingSection = () => {
 };
 
 export default ContinueWatchingSection;
-

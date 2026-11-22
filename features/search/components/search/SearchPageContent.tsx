@@ -136,13 +136,22 @@ const SearchPageContent = () => {
         setDisplayResults(results);
         setIsFallback(empty);
 
-        if (results.length === 0 && !empty && !actor) {
+        // Only show "No results found" if we got a successful response with genuinely zero results
+        if (results.length === 0 && !empty && !actor && data.success !== false) {
           setSearchError(`No results found for "${query}"`);
           setActiveSource("none");
+        } else {
+          setSearchError(null);
         }
       } catch (error) {
         console.error("Search failed:", error);
-        setSearchError("Search failed. Please try again.");
+        // Only show error message if it's a genuine API failure, not just network issues
+        const errorMessage = error instanceof Error ? error.message : "Search failed";
+        if (errorMessage.includes('fetch') || errorMessage.includes('network') || errorMessage.includes('timeout')) {
+          setSearchError("Connection error. Please check your internet and try again.");
+        } else {
+          setSearchError("Search failed. Please try again.");
+        }
         setSearchResults([]);
         setActorData(null);
         setDisplayResults([]);

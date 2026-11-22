@@ -168,6 +168,7 @@ export async function POST(req: NextRequest) {
       movieId: room.movieId,
       playState: room.currentPlayState || "paused",
       currentTime: room.currentTime || 0,
+      delegatedControllerId: room.delegatedControllerId || null,
       participants: room.participants.map((participant: any) => ({
         userId: participant.userId,
         userName: participant.userName,

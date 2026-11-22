@@ -1,5 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useState, useRef, ReactNode } from 'react';
+import { useSession } from 'next-auth/react';
+import { getDeviceId } from '@/lib/device-identity';
 
 interface WatchHistoryItem {
   _id: string;
@@ -17,18 +19,15 @@ interface WatchHistoryItem {
 }
 
 interface WatchHistoryContextType {
-  // Data
   continueWatching: WatchHistoryItem[];
   watchHistory: WatchHistoryItem[];
   loading: boolean;
-  
-  // Actions
+  /** True when the user is authenticated but has no active profile selected */
+  needsProfileSelection: boolean;
   updateProgress: (contentId: string, progress: number, duration: number, contentType?: string) => Promise<void>;
   getProgress: (contentId: string) => Promise<WatchHistoryItem | null>;
   clearHistory: (contentId?: string, olderThan?: number) => Promise<void>;
   refreshHistory: () => Promise<void>;
-  
-  // Stats
   totalWatchTime: number;
   completedCount: number;
   inProgressCount: number;
@@ -37,170 +36,144 @@ interface WatchHistoryContextType {
 const WatchHistoryContext = createContext<WatchHistoryContextType | undefined>(undefined);
 
 export function WatchHistoryProvider({ children }: { children: ReactNode }) {
-  // Mock profile since authentication is removed - using valid ObjectId format
-  const mockProfile = { id: '507f1f77bcf86cd799439011', name: 'Demo User' };
+  const { data: session, status } = useSession();
+  const userId = session?.user?.id;
+  const isAuthenticated = status === 'authenticated' && !!userId;
+
   const [continueWatching, setContinueWatching] = useState<WatchHistoryItem[]>([]);
   const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [needsProfileSelection, setNeedsProfileSelection] = useState(false);
   const [totalWatchTime, setTotalWatchTime] = useState(0);
   const [completedCount, setCompletedCount] = useState(0);
   const [inProgressCount, setInProgressCount] = useState(0);
-  const [lastFetchTime, setLastFetchTime] = useState(0);
-
-  useEffect(() => {
-    // Only fetch if it's been more than 5 seconds since last fetch to prevent infinite loops
-    const now = Date.now();
-    if (mockProfile && now - lastFetchTime > 5000) {
-      fetchWatchHistory();
-      setLastFetchTime(now);
-    } else if (!mockProfile) {
-      setContinueWatching([]);
-      setWatchHistory([]);
-      setLoading(false);
-    }
-  }, [mockProfile, lastFetchTime]);
+  const fetchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchWatchHistory = async () => {
+    if (!isAuthenticated) {
+      setContinueWatching([]);
+      setWatchHistory([]);
+      setNeedsProfileSelection(false);
+      setLoading(false);
+      return;
+    }
+
     try {
       setLoading(true);
-      
-      // Fetch continue watching
+
+      // Fetch continue watching — check for no-profile state explicitly
       try {
         const continueResponse = await fetch('/api/history/continue?limit=20');
         if (continueResponse.ok) {
           const continueData = await continueResponse.json();
           if (continueData.success) {
             setContinueWatching(continueData.data || []);
+            // API returns success:true with empty data and a message when no profile is selected
+            const hasNoProfileMessage = continueData.message?.toLowerCase().includes('no active profile');
+            setNeedsProfileSelection(hasNoProfileMessage && (continueData.data?.length ?? 0) === 0);
           }
+        } else if (continueResponse.status === 400) {
+          // 400 means no active profile (from /api/history route)
+          setNeedsProfileSelection(true);
+          setContinueWatching([]);
         }
-      } catch (error) {
-        console.warn('Failed to fetch continue watching:', error);
+      } catch {
         setContinueWatching([]);
       }
 
       // Fetch complete history
       try {
-        const historyResponse = await fetch('/api/history/all?limit=50');
+        const historyResponse = await fetch('/api/history?limit=50');
         if (historyResponse.ok) {
           const historyData = await historyResponse.json();
           if (historyData.success) {
-            setWatchHistory(historyData.data || []);
-            setTotalWatchTime(historyData.stats?.totalWatchTime || 0);
-            setCompletedCount(historyData.stats?.completedCount || 0);
-            setInProgressCount(historyData.stats?.inProgressCount || 0);
+            setWatchHistory(historyData.history || []);
           }
         }
-      } catch (error) {
-        console.warn('Failed to fetch complete history:', error);
+      } catch {
         setWatchHistory([]);
-        setTotalWatchTime(0);
-        setCompletedCount(0);
-        setInProgressCount(0);
       }
-    } catch (error) {
-      console.error('Failed to fetch watch history:', error);
-      // Set default values on error
+    } catch {
       setContinueWatching([]);
       setWatchHistory([]);
-      setTotalWatchTime(0);
-      setCompletedCount(0);
-      setInProgressCount(0);
     } finally {
       setLoading(false);
     }
   };
 
-  // Simple debounce timeout to prevent excessive API calls
-  let fetchTimeout: NodeJS.Timeout | null = null;
+  useEffect(() => {
+    if (isAuthenticated) {
+      fetchWatchHistory();
+    } else {
+      setContinueWatching([]);
+      setWatchHistory([]);
+      setNeedsProfileSelection(false);
+      setLoading(false);
+    }
+  }, [isAuthenticated, userId]);
 
   const debouncedFetchHistory = () => {
-    if (fetchTimeout) {
-      clearTimeout(fetchTimeout);
-    }
-    fetchTimeout = setTimeout(() => {
-      fetchWatchHistory();
-    }, 1000); // 1 second debounce
+    if (fetchTimeoutRef.current) clearTimeout(fetchTimeoutRef.current);
+    fetchTimeoutRef.current = setTimeout(() => fetchWatchHistory(), 1000);
   };
 
   const updateProgress = async (
-    contentId: string, 
-    progress: number, 
-    duration: number, 
+    contentId: string,
+    progress: number,
+    duration: number,
     contentType: string = 'movie'
   ) => {
-    if (!mockProfile) return;
+    if (!isAuthenticated) return;
 
     try {
+      const deviceId = getDeviceId();
       const response = await fetch('/api/history/progress', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contentId,
           progress,
           duration,
           contentType,
-          sessionId: `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+          deviceId,
           device: 'web',
-          quality: 'auto'
-        })
+          quality: 'auto',
+        }),
       });
 
       if (response.ok) {
-        const data = await response.json();
-        if (data.success) {
-          // Use debounced fetch to prevent excessive API calls
-          debouncedFetchHistory();
-        }
-      } else {
-        console.warn('Failed to update progress:', response.statusText);
+        debouncedFetchHistory();
       }
-    } catch (error) {
-      console.warn('Failed to update progress:', error);
+    } catch {
+      // Silent fail - progress updates are best-effort
     }
   };
 
   const getProgress = async (contentId: string): Promise<WatchHistoryItem | null> => {
-    if (!mockProfile) return null;
-
+    if (!isAuthenticated) return null;
     try {
       const response = await fetch(`/api/history/progress?contentId=${contentId}`);
       if (!response.ok) return null;
       const data = await response.json();
-      
-      if (data.success && data.data) {
-        return data.data;
-      }
-      return null;
-    } catch (error) {
-      console.error('Failed to get progress:', error);
+      return data.success && data.data ? data.data : null;
+    } catch {
       return null;
     }
   };
 
   const clearHistory = async (contentId?: string, olderThan?: number) => {
-    if (!mockProfile) return;
-
+    if (!isAuthenticated) return;
     try {
       const params = new URLSearchParams();
       if (contentId) params.append('contentId', contentId);
       if (olderThan) params.append('olderThan', olderThan.toString());
 
-      const response = await fetch(`/api/history/all?${params}`, {
-        method: 'DELETE'
-      });
-
-      if (!response.ok) return;
-      const data = await response.json();
-      
-      if (data.success) {
-        // Use debounced fetch to prevent excessive API calls
+      const response = await fetch(`/api/history?${params}`, { method: 'DELETE' });
+      if (response.ok) {
         debouncedFetchHistory();
-        return data.deletedCount;
       }
-    } catch (error) {
-      console.warn('Failed to clear history:', error);
+    } catch {
+      // Silent fail
     }
   };
 
@@ -208,45 +181,18 @@ export function WatchHistoryProvider({ children }: { children: ReactNode }) {
     debouncedFetchHistory();
   };
 
-  // Helper functions
-  const formatTime = (seconds: number): string => {
-    if (!seconds || seconds <= 0) return '0:00';
-    
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    const secs = Math.floor(seconds % 60);
-    
-    if (hours > 0) {
-      return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-    } else {
-      return `${minutes}:${secs.toString().padStart(2, '0')}`;
-    }
-  };
-
-  const formatWatchTime = (seconds: number): string => {
-    if (!seconds || seconds <= 0) return '0 minutes';
-    
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    
-    if (hours > 0) {
-      return `${hours}h ${minutes}m`;
-    } else {
-      return `${minutes}m`;
-    }
-  };
-
   const value: WatchHistoryContextType = {
     continueWatching,
     watchHistory,
     loading,
+    needsProfileSelection,
     updateProgress,
     getProgress,
     clearHistory,
     refreshHistory,
     totalWatchTime,
     completedCount,
-    inProgressCount
+    inProgressCount,
   };
 
   return (

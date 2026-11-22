@@ -433,6 +433,15 @@ export const api = {
       airDateLte?: string;
       certificationLte?: string;
       isKids?: boolean;
+      // Additional discover parameters for natural language parsing
+      with_genres?: string;
+      with_keywords?: string;
+      primary_release_date_gte?: string;
+      primary_release_date_lte?: string;
+      vote_average_gte?: string;
+      vote_average_lte?: string;
+      with_runtime_lte?: string;
+      vote_count_gte?: string;
       [key: string]: any;
     } = {}
   ): Promise<TMDBTrendingResponse> {
@@ -443,23 +452,51 @@ export const api = {
     
     const {
       page, genre, sortBy, year, language, minRating, airDateGte, airDateLte, certificationLte, isKids,
+      // Handle new parameters
+      with_genres: withGenresParam, with_keywords: withKeywordsParam, 
+      primary_release_date_gte: releaseDateGte, primary_release_date_lte: releaseDateLte,
+      vote_average_gte: voteAverageGte, vote_average_lte: voteAverageLte, 
+      with_runtime_lte: runtimeLte, vote_count_gte: voteCountGte,
       ...extraParams
     } = params;
 
     const searchParams = new URLSearchParams({
       page: (page || 1).toString(),
+      // Support both old and new parameter names
       ...(genre && { with_genres: genre }),
+      ...(withGenresParam && { with_genres: withGenresParam }),
       ...(sortBy && { sort_by: sortBy }),
       ...(year && { year: year.toString() }),
       ...(language && { with_original_language: language }),
       ...(minRating && {
         "vote_average.gte": minRating.toString(),
       }),
+      ...(voteAverageGte && {
+        "vote_average.gte": voteAverageGte,
+      }),
+      ...(voteAverageLte && {
+        "vote_average.lte": voteAverageLte,
+      }),
       ...(airDateGte && {
         "air_date.gte": airDateGte,
       }),
       ...(airDateLte && {
         "air_date.lte": airDateLte,
+      }),
+      ...(releaseDateGte && {
+        "primary_release_date.gte": releaseDateGte,
+      }),
+      ...(releaseDateLte && {
+        "primary_release_date.lte": releaseDateLte,
+      }),
+      ...(runtimeLte && {
+        "with_runtime.lte": runtimeLte,
+      }),
+      ...(withKeywordsParam && {
+        "with_keywords": withKeywordsParam,
+      }),
+      ...(voteCountGte && {
+        "vote_count.gte": voteCountGte,
       }),
       // Enforce maturity rating for Kids
       ...(isKids && {
@@ -483,7 +520,7 @@ export const api = {
   // Search
   async search(
     query: string,
-    mediaType?: "movie" | "tv",
+    mediaType?: "movie" | "tv" | "person" | "multi",
     page = 1
   ): Promise<TMDBSearchResponse> {
     checkAccessToken();
@@ -492,7 +529,8 @@ export const api = {
       page: page.toString(),
     });
 
-    return await fetchAPI<TMDBSearchResponse>(`${BASE_URL}/search/multi?${searchParams}`, {
+    const endpoint = mediaType === 'multi' || !mediaType ? 'multi' : mediaType;
+    return await fetchAPI<TMDBSearchResponse>(`${BASE_URL}/search/${endpoint}?${searchParams}`, {
       headers: getHeaders(),
     });
   },

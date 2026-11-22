@@ -54,16 +54,39 @@ export default function NotificationListener() {
   const initializeBeams = () => {
     if (typeof window !== "undefined" && (window as any).PusherPushNotifications) {
       try {
+        // Check if we're on HTTPS or localhost (required for service workers)
+        const isSecureContext = window.location.protocol === 'https:' || 
+                                window.location.hostname === 'localhost' ||
+                                window.location.hostname === '127.0.0.1';
+
+        if (!isSecureContext) {
+          console.warn("⚠️ Pusher Beams requires HTTPS or localhost. Skipping service worker registration.");
+          return;
+        }
+
+        // Check if service workers are supported
+        if (!('serviceWorker' in navigator)) {
+          console.warn("⚠️ Service workers are not supported in this browser. Skipping Pusher Beams registration.");
+          return;
+        }
+
         const beamsClient = new (window as any).PusherPushNotifications.Client({
           instanceId: '4f152dfe-ceda-4b30-b44f-57051121ba07',
         });
 
         beamsClient.start()
           .then(() => beamsClient.addDeviceInterest('hello'))
-          .then(() => console.log('Successfully registered and subscribed!'))
-          .catch(console.error);
+          .then(() => console.log('✅ Successfully registered and subscribed to Pusher Beams!'))
+          .catch((error: any) => {
+            // Handle specific permission errors
+            if (error.name === 'NotAllowedError' || error.message?.includes('permission denied')) {
+              console.warn("⚠️ Pusher Beams service worker registration failed - permission denied. This is expected in development or if the user has blocked notifications.");
+            } else {
+              console.error("❌ Failed to start Pusher Beams client:", error);
+            }
+          });
       } catch (err) {
-        console.error("❌ Failed to start Pusher Beams client:", err);
+        console.error("❌ Failed to initialize Pusher Beams:", err);
       }
     }
   };

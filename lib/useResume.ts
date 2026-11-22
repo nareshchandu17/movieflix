@@ -1,10 +1,15 @@
 /**
  * @file useResume.ts
- * @description Core utility services, backend API clients, or database connectors for MovieFlix services.
- * Provides enterprise-grade reliability, streaming controls, and robust type safety.
- * 
- * @author CHANDU NARESH <nareshchandu27@gmail.com>
- * @copyright (c) 2026 MovieFlix. All rights reserved.
+ * @description Resume data hook — localStorage-backed only.
+ *
+ * NOTE: This hook is not imported by any active UI component (confirmed by
+ * grep search: zero consumers outside lib/useResume.ts itself).
+ * It is retained in its original localStorage-only form to avoid breaking
+ * any future consumer that might depend on its API shape.
+ *
+ * For cross-device progress that persists across refreshes and devices, use
+ * WatchHistoryContext (features/history/components/WatchHistoryContext.tsx)
+ * or useWatchProgress (lib/useWatchProgress.ts) instead.
  */
 
 import { useState, useEffect } from 'react';
@@ -14,9 +19,13 @@ export function useResume() {
   const [resumeData, setResumeData] = useState<ResumeData[]>([]);
 
   useEffect(() => {
-    const stored = localStorage.getItem('resumeData');
-    if (stored) {
-      setResumeData(JSON.parse(stored));
+    try {
+      const stored = localStorage.getItem('resumeData');
+      if (stored) {
+        setResumeData(JSON.parse(stored));
+      }
+    } catch {
+      // localStorage unavailable
     }
   }, []);
 
@@ -29,7 +38,7 @@ export function useResume() {
       lastWatched: new Date().toISOString(),
     };
 
-    let updated;
+    let updated: ResumeData[];
     if (existingIndex >= 0) {
       updated = [...resumeData];
       updated[existingIndex] = newData;
@@ -38,7 +47,11 @@ export function useResume() {
     }
 
     setResumeData(updated);
-    localStorage.setItem('resumeData', JSON.stringify(updated));
+    try {
+      localStorage.setItem('resumeData', JSON.stringify(updated));
+    } catch {
+      // localStorage unavailable
+    }
   };
 
   const getProgress = (id: number, type: 'movie' | 'tv') => {

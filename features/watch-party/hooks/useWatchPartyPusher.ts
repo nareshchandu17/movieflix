@@ -19,12 +19,13 @@ interface RoomParticipant {
 }
 
 interface WatchPartySocket {
-  socket: any | null; // Null or mock to maintain signature compatibility
+  socket: any | null;
   isConnected: boolean;
   roomCode: string | null;
   participants: Participant[];
   hostId: string | null;
   isHost: boolean;
+  delegatedControllerId: string | null;
   error: string | null;
 }
 
@@ -76,7 +77,15 @@ export const useWatchPartyPusher = (
   );
 
   const [hostId, setHostId] = useState<string | null>(null);
+  const [delegatedControllerId, setDelegatedControllerId] = useState<string | null>(null);
   const [roomParticipants, setRoomParticipants] = useState<RoomParticipant[]>([]);
+  const [roomSettings, setRoomSettings] = useState<any>({
+    defaultQuality: "auto",
+    maxParticipants: 4,
+    isPrivate: false,
+    chatEnabled: true,
+    roomLocked: false,
+  });
   const [error, setError] = useState<string | null>(null);
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
 
@@ -156,6 +165,7 @@ export const useWatchPartyPusher = (
           setHostId(host.userId);
         }
         setRoomParticipants(data.participants || []);
+        setDelegatedControllerId(data.delegatedControllerId ?? null);
         setHasJoined(true);
       } catch (err) {
         console.error("❌ Error fetching initial watch party room state:", err);
@@ -281,6 +291,27 @@ export const useWatchPartyPusher = (
   }, []);
   usePusherEvent(channel, "room-state", handleRoomState);
 
+  const handleControlTransferred = useCallback((data: any) => {
+    if (typeof data?.delegatedControllerId !== "undefined") {
+      setDelegatedControllerId(data.delegatedControllerId || null);
+    }
+  }, []);
+  usePusherEvent(channel, "control-transferred", handleControlTransferred);
+
+  // Listen for settings updates broadcast to the room
+  const handleSettingsUpdated = useCallback((data: any) => {
+    if (data?.settings) {
+      setRoomSettings((prev: any) => ({ ...prev, ...data.settings }));
+    }
+  }, []);
+  usePusherEvent(channel, "settings-updated", handleSettingsUpdated);
+
+  // Listen for room-ended event (host ended the party)
+  const handleRoomEnded = useCallback(() => {
+    setError("The host ended the watch party.");
+  }, []);
+  usePusherEvent(channel, "room-ended", handleRoomEnded);
+
   const handleTyping = useCallback((data: any) => {
     if (!data?.userId || data.userId === userId) return;
     const previousTimer = typingTimers.current.get(data.userId);
@@ -355,6 +386,7 @@ export const useWatchPartyPusher = (
     participants: participantsList,
     hostId,
     isHost,
+    delegatedControllerId,
     error: error || (
       subscriptionError instanceof Error
         ? subscriptionError.message
@@ -506,21 +538,19 @@ export const useWatchPartyPusher = (
   }, [chatMessages, submitMessage]);
 
   const setTyping = useCallback(async (isTyping: boolean) => {
-    if (!roomCode || !userId || !hasJoined) return;
+    // Guard: only send typing events when fully joined and connected
+    if (!roomCode || !userId || !hasJoined || !isConnected) return;
     try {
-      const response = await fetch("/api/pusher/watchparty/typing", {
+      await fetch("/api/pusher/watchparty/typing", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
         body: JSON.stringify({ roomId: roomCode, isTyping }),
       });
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || "Typing status unavailable");
-      }
-    } catch (typingError) {
-      console.error("❌ Failed to update typing status:", typingError);
+      // Typing is best-effort — do not throw on non-OK responses
+    } catch {
+      // Typing status is non-critical; silently ignore network errors
     }
-  }, [roomCode, userId, hasJoined]);
+  }, [roomCode, userId, hasJoined, isConnected]);
 
   useEffect(() => {
     if (!pusherConnected) void setTyping(false);
@@ -538,6 +568,46 @@ export const useWatchPartyPusher = (
       if (!response.ok) throw new Error("Reaction could not be sent");
     } catch (err) {
       console.error("❌ Failed to send reaction:", err);
+    }
+  }, [roomCode]);
+
+  // Transfer playback control to another participant (host only)
+  const transferControl = useCallback(async (targetUserId: string) => {
+    if (!roomCode) return;
+    try {
+      const response = await fetch("/api/pusher/watchparty/transfer-control", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
+        body: JSON.stringify({ roomId: roomCode, targetUserId }),
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Failed to transfer control");
+      }
+      setDelegatedControllerId(targetUserId);
+    } catch (err) {
+      console.error("❌ Failed to transfer control:", err);
+      setError(err instanceof Error ? err.message : "Failed to transfer control");
+    }
+  }, [roomCode]);
+
+  // Revoke delegated playback control (host only)
+  const revokeControl = useCallback(async () => {
+    if (!roomCode) return;
+    try {
+      const response = await fetch("/api/pusher/watchparty/transfer-control", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
+        body: JSON.stringify({ roomId: roomCode, targetUserId: null }),
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Failed to revoke control");
+      }
+      setDelegatedControllerId(null);
+    } catch (err) {
+      console.error("❌ Failed to revoke control:", err);
+      setError(err instanceof Error ? err.message : "Failed to revoke control");
     }
   }, [roomCode]);
 
@@ -563,5 +633,9 @@ export const useWatchPartyPusher = (
 
     sendMessage,
     sendReaction,
+
+    transferControl,
+    revokeControl,
+    roomSettings,
   };
 };

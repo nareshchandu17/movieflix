@@ -744,18 +744,46 @@ export async function geminiSearch(query: string): Promise<any> {
     const prompt = `Analyze this movie search query: "${query}"
     
     1. Identify the likely intent. It MUST be one of:
-       - FORMULA: Math-like additive/subtractive queries (e.g. "Interstellar + Matrix - Romance").
-       - SCENE: Describing a specific scene or plot point (e.g. "guy fights in a hallway with a hammer").
-       - VIBE: Aesthetic, mood, or feeling (e.g. "rainy sunday cyberpunk").
-       - KEYWORD: Standard search.
-    2. If intent is FORMULA, SCENE, or VIBE, you MUST provide an array of exactly 3 'suggested_movie_titles' that perfectly match the request.
-    3. Provide a 'magic_explanation' string (max 15 words) explaining what you did (e.g. "Combined Interstellar and Matrix without Romance").
+       - DISCOVER: Natural language discovery queries with filters (e.g. "action movies from 2020s rated above 8")
+       - FORMULA: Math-like additive/subtractive queries (e.g. "Interstellar + Matrix - Romance")
+       - SCENE: Describing a specific scene or plot point (e.g. "guy fights in a hallway with a hammer")
+       - VIBE: Aesthetic, mood, or feeling (e.g. "rainy sunday cyberpunk")
+       - PERSON: Searching for specific people (e.g. "movies by Christopher Nolan")
+       - KEYWORD: Standard title/keyword search
+    
+    2. For DISCOVER intent, extract structured filters:
+       - genres: Array of genre names (e.g. ["Action", "Comedy"])
+       - year_from: Start year (e.g. 2020)
+       - year_to: End year (e.g. 2029)
+       - rating_min: Minimum rating (e.g. 8.0)
+       - rating_max: Maximum rating (e.g. 10.0)
+       - runtime_max: Maximum runtime in minutes (e.g. 120)
+       - language: Language code (e.g. "en", "ko")
+       - people: Array of person names (e.g. ["Christopher Nolan"])
+       - keywords: Array of theme keywords (e.g. ["time travel", "space"])
+       - sort_by: Sort preference (e.g. "vote_average.desc", "popularity.desc")
+    
+    3. For FORMULA, SCENE, or VIBE intents, provide an array of exactly 3 'suggested_movie_titles'
+    
+    4. Provide a 'magic_explanation' string (max 15 words) explaining what you did
     
     Return ONLY JSON in this exact format:
     {
-      "intent": "FORMULA | SCENE | VIBE | KEYWORD",
+      "intent": "DISCOVER | FORMULA | SCENE | VIBE | PERSON | KEYWORD",
       "magic_explanation": "...",
       "suggested_movie_titles": ["Title 1", "Title 2", "Title 3"],
+      "filters": {
+        "genres": [],
+        "year_from": null,
+        "year_to": null,
+        "rating_min": null,
+        "rating_max": null,
+        "runtime_max": null,
+        "language": null,
+        "people": [],
+        "keywords": [],
+        "sort_by": "popularity.desc"
+      },
       "entities": {
         "movies": [],
         "people": [],

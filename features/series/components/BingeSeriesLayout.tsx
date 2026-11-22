@@ -12,6 +12,8 @@ import { PieChart, Pie, Cell, ResponsiveContainer, AreaChart, Area, XAxis, YAxis
 import "@/styles/movie-insights.css";
 import CollectionPopup from "./collections/CollectionPopup";
 import DetailedNarrativeMap from "./series/DetailedNarrativeMap";
+import { useSession } from "next-auth/react";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface BingeSeriesInfoProps {
   id: number;
@@ -231,6 +233,9 @@ const AIInsights = ({ seriesId, seriesTitle, onShowMap }: { seriesId: number, se
 
 const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
   const router = useRouter();
+  const { data: session } = useSession();
+  const [isDownloadStarting, setIsDownloadStarting] = useState(false);
+  const [downloadingEpisodeId, setDownloadingEpisodeId] = useState<number | null>(null);
   const [seriesData, setSeriesData] = useState<TMDBTVDetail | null>(null);
 
   const [cast, setCast] = useState<TMDBCast[]>([]);
@@ -600,6 +605,76 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
     toast.success(`Starting ${episode.name}`);
   };
 
+  const postDownload = async (payload: Record<string, unknown>) => {
+    const res = await fetch("/api/downloads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      toast.error(data?.error || "Could not start download.");
+      return false;
+    }
+    toast.success(data?.created ? "Download started." : "Already in your downloads.");
+    router.push("/downloads");
+    return true;
+  };
+
+  const handleSeriesDownload = async () => {
+    if (!seriesData || isDownloadStarting) return;
+    if (!session?.user) {
+      toast.error("Please sign in to download.");
+      return;
+    }
+    setIsDownloadStarting(true);
+    try {
+      await postDownload({
+        contentType: "series",
+        contentId: String(seriesData.id),
+        title: seriesData.name || seriesData.original_name || "Untitled",
+        subtitle: "Series",
+        posterUrl: seriesData.poster_path
+          ? `https://image.tmdb.org/t/p/w500${seriesData.poster_path}`
+          : "",
+        year: seriesData.first_air_date
+          ? parseInt(seriesData.first_air_date.slice(0, 4), 10)
+          : undefined,
+      });
+    } catch {
+      toast.error("Could not start download.");
+    } finally {
+      setIsDownloadStarting(false);
+    }
+  };
+
+  const handleEpisodeDownload = async (episode: TMDBEpisodeDetail) => {
+    if (!seriesData || downloadingEpisodeId === episode.id) return;
+    if (!session?.user) {
+      toast.error("Please sign in to download.");
+      return;
+    }
+    setDownloadingEpisodeId(episode.id);
+    try {
+      await postDownload({
+        contentType: "episode",
+        contentId: String(seriesData.id),
+        title: seriesData.name || seriesData.original_name || "Untitled",
+        subtitle: "Series",
+        posterUrl: seriesData.poster_path
+          ? `https://image.tmdb.org/t/p/w500${seriesData.poster_path}`
+          : "",
+        seasonNumber: selectedSeason,
+        episodeNumber: episode.episode_number,
+        episodeTitle: episode.name,
+      });
+    } catch {
+      toast.error("Could not start download.");
+    } finally {
+      setDownloadingEpisodeId(null);
+    }
+  };
+
   // Sort episodes based on order
   const getSortedEpisodes = () => {
     const sorted = [...episodes].sort((a, b) => {
@@ -904,7 +979,12 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
                     </button>
 
                     <div className="flex items-center gap-3 sm:ml-2 mt-2 sm:mt-0">
-                      <button className="w-12 h-12 flex items-center justify-center rounded-full border-2 border-white/30 bg-black/40 hover:bg-white/20 hover:border-white text-white transition-all duration-300 hover:scale-110">
+                      <button
+                        onClick={handleSeriesDownload}
+                        disabled={isDownloadStarting}
+                        title="Download series"
+                        className="w-12 h-12 flex items-center justify-center rounded-full border-2 border-white/30 bg-black/40 hover:bg-white/20 hover:border-white text-white transition-all duration-300 hover:scale-110 disabled:opacity-50"
+                      >
                         <Download className="w-5 h-5" />
                       </button>
                       <button
@@ -1115,9 +1195,13 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
                         </p>
 
                         <div className="flex items-center gap-4">
-                          <button className="flex items-center gap-2 px-4 py-2 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-bold text-white transition-all active:scale-95">
+                          <button
+                            onClick={() => handleEpisodeDownload(ep.episode)}
+                            disabled={downloadingEpisodeId === ep.episode.id}
+                            className="flex items-center gap-2 px-4 py-2 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-bold text-white transition-all active:scale-95 disabled:opacity-50"
+                          >
                             <Download className="w-4 h-4" />
-                            Download
+                            {downloadingEpisodeId === ep.episode.id ? "Starting…" : "Download"}
                           </button>
                           <button className="flex items-center gap-2 px-4 py-2 bg-red-600/10 hover:bg-red-600 text-red-500 hover:text-white rounded-xl text-xs font-bold transition-all border border-red-500/20 active:scale-95">
                             Details

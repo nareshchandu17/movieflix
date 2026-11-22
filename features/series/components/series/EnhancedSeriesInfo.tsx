@@ -10,6 +10,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { PieChart, Pie, Cell, ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
 import "@/styles/movie-insights.css";
 import CollectionPopup from "@/features/history/components/collections/CollectionPopup";
+import { useSession } from "next-auth/react";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface EnhancedSeriesInfoProps {
   id: number;
@@ -17,6 +19,8 @@ interface EnhancedSeriesInfoProps {
 
 const EnhancedSeriesInfo = ({ id }: EnhancedSeriesInfoProps) => {
   const router = useRouter();
+  const { data: session } = useSession();
+  const [isDownloadStarting, setIsDownloadStarting] = useState(false);
   const [seriesData, setSeriesData] = useState<TMDBTVDetail | null>(null);
   const [cast, setCast] = useState<TMDBCast[]>([]);
   const [similarSeries, setSimilarSeries] = useState<TMDBTVShow[]>([]);
@@ -52,6 +56,46 @@ const EnhancedSeriesInfo = ({ id }: EnhancedSeriesInfoProps) => {
       setAnchorRect(plusButtonRef.current.getBoundingClientRect());
     }
     setIsPopupOpen(!isPopupOpen);
+  };
+
+  const handleSeriesDownload = async () => {
+    if (!seriesData || isDownloadStarting) return;
+    if (!session?.user) {
+      toast.error("Please sign in to download.");
+      return;
+    }
+    setIsDownloadStarting(true);
+    try {
+      const res = await fetch("/api/downloads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
+        body: JSON.stringify({
+          contentType: "series",
+          contentId: String(seriesData.id),
+          title: seriesData.name || seriesData.original_name || "Untitled",
+          subtitle: "Series",
+          posterUrl: seriesData.poster_path
+            ? `https://image.tmdb.org/t/p/w500${seriesData.poster_path}`
+            : "",
+          year: seriesData.first_air_date
+            ? parseInt(seriesData.first_air_date.slice(0, 4), 10)
+            : undefined,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast.error(data?.error || "Could not start download.");
+        return;
+      }
+      toast.success(
+        data?.created ? "Download started." : "This title is already in your downloads."
+      );
+      router.push("/downloads");
+    } catch {
+      toast.error("Could not start download.");
+    } finally {
+      setIsDownloadStarting(false);
+    }
   };
 
   // Calculate series insights based on TMDB data
@@ -731,7 +775,11 @@ const EnhancedSeriesInfo = ({ id }: EnhancedSeriesInfoProps) => {
                       <Play className="w-5 h-5" />
                       Watch Now
                     </button>
-                    <button className="px-8 py-3 bg-white/10 hover:bg-white/20 backdrop-blur-sm rounded-lg font-semibold transition-colors flex items-center gap-2">
+                    <button
+                      onClick={handleSeriesDownload}
+                      disabled={isDownloadStarting}
+                      className="px-8 py-3 bg-white/10 hover:bg-white/20 backdrop-blur-sm rounded-lg font-semibold transition-colors flex items-center gap-2 disabled:opacity-50"
+                    >
                       <Download className="w-5 h-5" />
                       Download
                     </button>

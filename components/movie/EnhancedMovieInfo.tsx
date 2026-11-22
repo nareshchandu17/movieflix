@@ -16,6 +16,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { useComments } from "@/lib/useComments";
 import { useSession } from "next-auth/react";
 import { Trash2 } from "lucide-react";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface EnhancedMovieInfoProps {
     id: number;
@@ -112,6 +113,49 @@ const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
             setAnchorRect(plusButtonRef.current.getBoundingClientRect());
         }
         setIsPopupOpen(!isPopupOpen);
+    };
+
+    const [isDownloadStarting, setIsDownloadStarting] = useState(false);
+
+    const handleDownload = async () => {
+        if (!movieData || isDownloadStarting) return;
+        if (!session?.user) {
+            toast.error("Please sign in to download movies.");
+            return;
+        }
+        setIsDownloadStarting(true);
+        try {
+            const posterUrl = movieData.poster_path
+                ? `https://image.tmdb.org/t/p/w500${movieData.poster_path}`
+                : "";
+            const res = await fetch("/api/downloads", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
+                body: JSON.stringify({
+                    contentType: "movie",
+                    contentId: String(movieData.id),
+                    title: movieData.title,
+                    subtitle: "Movie",
+                    posterUrl,
+                    year: movieData.release_date
+                        ? parseInt(movieData.release_date.slice(0, 4), 10)
+                        : undefined,
+                }),
+            });
+            const data = await res.json().catch(() => null);
+            if (!res.ok) {
+                toast.error(data?.error || "Could not start download.");
+                return;
+            }
+            toast.success(
+                data?.created ? "Download started." : "This title is already in your downloads."
+            );
+            router.push("/downloads");
+        } catch {
+            toast.error("Could not start download.");
+        } finally {
+            setIsDownloadStarting(false);
+        }
     };
 
 
@@ -1148,7 +1192,7 @@ const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
                                                 <motion.button
                                                     whileHover={{ scale: 1.05 }}
                                                     whileTap={{ scale: 0.95 }}
-                                                    onClick={() => router.push('/watch-party')}
+                                                    onClick={() => router.push(`/movie/${id}/watch-party`)}
                                                     className="px-8 py-3 bg-gray-700 hover:bg-gray-600 rounded-lg font-semibold transition-colors flex items-center gap-2"
                                                 >
                                                     <Play className="w-5 h-5" />
@@ -1192,7 +1236,9 @@ const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
                                                     <motion.button 
                                                         whileHover={{ scale: 1.1 }}
                                                         whileTap={{ scale: 0.9 }}
-                                                        className="p-3 bg-[rgba(255,255,255,0.1)] backdrop-blur-md border border-white/20 hover:bg-[rgba(255,255,255,0.2)] rounded-full transition-all duration-300"
+                                                        onClick={handleDownload}
+                                                        disabled={isDownloadStarting}
+                                                        className="p-3 bg-[rgba(255,255,255,0.1)] backdrop-blur-md border border-white/20 hover:bg-[rgba(255,255,255,0.2)] rounded-full transition-all duration-300 disabled:opacity-50"
                                                     >
                                                         <Download className="w-5 h-5" />
                                                     </motion.button>

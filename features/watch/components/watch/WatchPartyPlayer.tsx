@@ -1,14 +1,19 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from 'react';
-import dynamic from 'next/dynamic';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Play, Pause, Volume2, Maximize2, Link as LinkIcon, Users, Smile, Zap, Layers } from 'lucide-react';
-import Image from 'next/image';
-import { toast } from 'sonner';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useState, useEffect, useRef, useCallback } from "react";
+import dynamic from "next/dynamic";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  Play, Pause, Volume2, VolumeX, Maximize2, Minimize2,
+  Settings, PictureInPicture2, Loader2, RotateCcw, RotateCw,
+  Gauge, Crown, Gamepad2, Lock,
+} from "lucide-react";
+import Image from "next/image";
+import { toast } from "sonner";
 
-const ReactPlayer = dynamic(() => import('react-player'), { ssr: false });
+const ReactPlayer = dynamic(() => import("react-player"), { ssr: false });
+
+const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 interface WatchPartyPlayerProps {
   watchParty: {
@@ -32,51 +37,43 @@ interface WatchPartyPlayerProps {
   onLeave: () => void;
   socketState: any;
   playbackState: any;
-  reactions: unknown[]; // New prop
+  reactions: unknown[];
   play: (t: number) => void;
   pause: (t: number) => void;
   seek: (t: number) => void;
-  updateProgress: (t: number) => void; // New prop
+  updateProgress: (t: number) => void;
   sendMessage: (m: string) => void;
   sendReaction: (r: string, name: string, time: number) => void;
   setStatus: (s: string) => void;
 }
 
-const ReactionPhysics = ({ reaction, onComplete }: { reaction: any, onComplete: (id: string) => void }) => {
-  const [randomX] = useState(Math.random() * 100 - 50);
-  const [randomDuration] = useState(3 + Math.random() * 2);
-  
+const ReactionPhysics = ({ reaction, onComplete }: { reaction: any; onComplete: (id: string) => void }) => {
+  const [randomX] = useState(() => Math.random() * 100 - 50);
+  const [randomDuration] = useState(() => 3 + Math.random() * 2);
+
   return (
     <motion.div
-      initial={{ y: 0, x: '50%', opacity: 0, scale: 0.5 }}
-      animate={{ 
-        y: -500 - Math.random() * 200, 
-        x: `calc(50% + ${randomX}px)`, 
+      initial={{ y: 0, x: "50%", opacity: 0, scale: 0.5 }}
+      animate={{
+        y: -500 - Math.random() * 200,
+        x: `calc(50% + ${randomX}px)`,
         opacity: [0, 1, 1, 0],
         scale: [0.5, 1.5, 1, 0.8],
-        rotate: randomX / 2
+        rotate: randomX / 2,
       }}
       transition={{ duration: randomDuration, ease: "easeOut" }}
       onAnimationComplete={() => onComplete(reaction.id)}
       className="absolute bottom-20 left-0 right-0 pointer-events-none flex justify-center z-50"
     >
-      <div className="flex flex-col items-center">
-        <span className="text-4xl drop-shadow-[0_0_15px_rgba(255,255,255,0.6)]">
-          {reaction.type === 'love' && '❤️'}
-          {reaction.type === 'laugh' && '😂'}
-          {reaction.type === 'wow' && '😲'}
-          {reaction.type === 'fire' && '🔥'}
-          {reaction.type === 'clap' && '👏'}
-        </span>
-      </div>
+      <span className="text-4xl">{reaction.type}</span>
     </motion.div>
   );
 };
 
-export const WatchPartyPlayer = ({ 
-  watchParty, 
-  userId, 
-  userName, 
+export const WatchPartyPlayer = ({
+  watchParty,
+  userId,
+  userName,
   roomApiResponseMs,
   onLeave,
   socketState,
@@ -88,17 +85,31 @@ export const WatchPartyPlayer = ({
   updateProgress,
   sendMessage,
   sendReaction,
-  setStatus
+  setStatus,
 }: WatchPartyPlayerProps) => {
   const [showUI, setShowUI] = useState(true);
   const [currentVolume, setCurrentVolume] = useState(0.8);
   const [isMuted, setIsMuted] = useState(false);
   const [localReactions, setLocalReactions] = useState<any[]>([]);
-  const uiTimeout = useRef<NodeJS.Timeout | null>(null);
-  const playerRef = useRef<any>(null);
   const [isReady, setIsReady] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [buffered, setBuffered] = useState(0);
+  const [playbackRate, setPlaybackRateState] = useState(1);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showVolumeSlider, setShowVolumeSlider] = useState(false);
+  const [hoverTime, setHoverTime] = useState<number | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const uiTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const playerRef = useRef<any>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
+
+  const isHost = socketState?.isHost ?? false;
+  const delegatedControllerId = socketState?.delegatedControllerId ?? null;
+  const isDelegatedController = delegatedControllerId === userId;
+  const canControlPlayback = isHost || isDelegatedController;
+  const controllerName = isHost ? "Host" : delegatedControllerId ? "Delegated" : null;
 
   // 1. Local time updates
   useEffect(() => {
@@ -107,66 +118,74 @@ export const WatchPartyPlayer = ({
       const time = playerRef.current.getCurrentTime();
       setCurrentTime(time);
       setDuration(playerRef.current.getDuration());
-      
-      // If host and playing, broadcast progress
-      if (socketState.isHost && playbackState.isPlaying) {
+
+      // Buffered progress
+      try {
+        const bufferedTime = playerRef.current?.getInternalPlayer()?.buffered;
+        if (bufferedTime?.length > 0) {
+          setBuffered(bufferedTime.end(bufferedTime.length - 1));
+        }
+      } catch {
+        // ignore buffered errors
+      }
+
+      // If host/controller and playing, broadcast progress
+      if (canControlPlayback && playbackState.isPlaying) {
         updateProgress(time);
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [isReady, socketState.isHost, playbackState.isPlaying, updateProgress]);
+  }, [isReady, canControlPlayback, playbackState.isPlaying, updateProgress]);
 
-  // Keep participants near the latest room playback state.
+  // 2. Sync non-controllers to host playback state
   useEffect(() => {
-    if (!playerRef.current || !isReady || socketState.isHost) return;
+    if (!playerRef.current || !isReady || canControlPlayback) return;
 
-    // If local time is more than 2 seconds away from server calculated time, sync it
     const localTime = playerRef.current.getCurrentTime();
-    
-    // Calculate how much time has passed since the last sync event
-    const timeSinceLastSync = playbackState.lastSyncTimestamp ? (Date.now() - playbackState.lastSyncTimestamp) / 1000 : 0;
-    
-    // Extrapolate where the server is now (if playing)
-    const serverCalculatedTime = playbackState.isPlaying 
-        ? playbackState.currentTime + timeSinceLastSync 
-        : playbackState.currentTime;
+    const timeSinceLastSync = playbackState.lastSyncTimestamp
+      ? (Date.now() - playbackState.lastSyncTimestamp) / 1000
+      : 0;
+    const serverCalculatedTime = playbackState.isPlaying
+      ? playbackState.currentTime + timeSinceLastSync
+      : playbackState.currentTime;
 
     if (Math.abs(localTime - serverCalculatedTime) > 2) {
-      playerRef.current.seekTo(serverCalculatedTime, 'seconds');
+      playerRef.current.seekTo(serverCalculatedTime, "seconds");
     }
-  }, [playbackState.currentTime, playbackState.isPlaying, playbackState.lastSyncTimestamp, isReady, socketState.isHost]);
-
-  const resetUITimer = useCallback(() => {
-    setShowUI(true);
-    if (uiTimeout.current) clearTimeout(uiTimeout.current);
-    uiTimeout.current = setTimeout(() => {
-      setShowUI(false);
-    }, 5000);
-  }, []);
-
-  useEffect(() => {
-    const handleMouseMove = () => resetUITimer();
-    window.addEventListener('mousemove', handleMouseMove);
-    return () => window.removeEventListener('mousemove', handleMouseMove);
-  }, [resetUITimer]);
+  }, [playbackState.currentTime, playbackState.isPlaying, playbackState.lastSyncTimestamp, isReady, canControlPlayback]);
 
   // 3. Reaction handling
   useEffect(() => {
     if (reactions?.length > 0) {
       const newReaction = reactions[reactions.length - 1];
-      setLocalReactions(prev => [...prev, newReaction]);
+      setLocalReactions((prev) => [...prev, newReaction]);
     }
   }, [reactions]);
 
-  const removeReaction = (id: string) => {
-    // handled globally in useWatchPartyPusher, just remove from local array when anim completes
-    setLocalReactions(prev => prev.filter(r => r.id !== id));
-  };
+  const removeReaction = useCallback((id: string) => {
+    setLocalReactions((prev) => prev.filter((r) => r.id !== id));
+  }, []);
 
+  // 4. Auto-hide controls
+  const resetUITimer = useCallback(() => {
+    setShowUI(true);
+    if (uiTimeout.current) clearTimeout(uiTimeout.current);
+    uiTimeout.current = setTimeout(() => {
+      if (!showSettings) setShowUI(false);
+    }, 4000);
+  }, [showSettings]);
+
+  useEffect(() => {
+    const handleMouseMove = () => resetUITimer();
+    window.addEventListener("mousemove", handleMouseMove);
+    return () => window.removeEventListener("mousemove", handleMouseMove);
+  }, [resetUITimer]);
+
+  // 5. Playback controls (host/controller only)
   const handleTogglePlay = () => {
-    if (!socketState.isHost) {
-        toast.error("Only the host can control playback");
-        return;
+    if (!canControlPlayback) {
+      toast.error("Playback is controlled by the host");
+      return;
     }
     const t = playerRef.current?.getCurrentTime() || 0;
     if (playbackState.isPlaying) pause(t);
@@ -174,30 +193,111 @@ export const WatchPartyPlayer = ({
   };
 
   const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!socketState.isHost) {
-        toast.error("Only the host can seek");
-        return;
+    if (!canControlPlayback) {
+      toast.error("Only the host can seek");
+      return;
     }
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const percentage = x / rect.width;
     const targetTime = percentage * duration;
-    
-    // Seek locally for immediate feedback
-    playerRef.current?.seekTo(targetTime, 'seconds');
-    
-    // Broadcast to others
+    playerRef.current?.seekTo(targetTime, "seconds");
     seek(targetTime);
   };
 
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  const handleSkip = (seconds: number) => {
+    if (!canControlPlayback) {
+      toast.error("Only the host can seek");
+      return;
+    }
+    const t = Math.max(0, Math.min((playerRef.current?.getCurrentTime() || 0) + seconds, duration));
+    playerRef.current?.seekTo(t, "seconds");
+    seek(t);
   };
 
+  const handleVolumeChange = (v: number) => {
+    setCurrentVolume(v);
+    setIsMuted(v === 0);
+  };
+
+  const handlePlaybackRateChange = (rate: number) => {
+    setPlaybackRateState(rate);
+    setShowSettings(false);
+    try {
+      const internal = playerRef.current?.getInternalPlayer();
+      if (internal?.setPlaybackRate) internal.setPlaybackRate(rate);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleFullscreen = () => {
+    const container = playerRef.current?.wrapper?.parentElement;
+    if (container) {
+      if (document.fullscreenElement) {
+        document.exitFullscreen();
+      } else {
+        container.requestFullscreen();
+      }
+    }
+  };
+
+  const handlePiP = async () => {
+    try {
+      const video = playerRef.current?.getInternalPlayer();
+      if (video?.requestPictureInPicture) {
+        await video.requestPictureInPicture();
+      }
+    } catch {
+      toast.error("Picture-in-Picture not available");
+    }
+  };
+
+  const formatTime = (seconds: number) => {
+    if (!Number.isFinite(seconds)) return "0:00";
+    const hrs = Math.floor(seconds / 3600);
+    const mins = Math.floor((seconds % 3600) / 60);
+    const secs = Math.floor(seconds % 60);
+    if (hrs > 0) return `${hrs}:${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
+  };
+
+  const handleProgressHover = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!duration) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const pct = x / rect.width;
+    setHoverTime(pct * duration);
+  };
+
+  const handleProgressLeave = () => setHoverTime(null);
+
+  const handleProgressDragStart = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!canControlPlayback) return;
+    setIsDragging(true);
+    handleSeek(e);
+  };
+
+  const handleProgressDragMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isDragging) return;
+    handleProgressHover(e);
+  };
+
+  const handleProgressDragEnd = () => {
+    setIsDragging(false);
+  };
+
+  const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const bufferedPercent = duration > 0 ? (buffered / duration) * 100 : 0;
+  const hoverPercent = duration > 0 && hoverTime !== null ? (hoverTime / duration) * 100 : 0;
+
   return (
-    <div className="relative w-full h-full bg-black group/player overflow-hidden selection:bg-none" onMouseMove={resetUITimer}>
+    <div
+      className="relative w-full h-full bg-black group/player overflow-hidden"
+      onMouseMove={resetUITimer}
+      onClick={() => setShowUI(true)}
+    >
+      {/* Video Layer */}
       {watchParty?.videoUrl ? (
         <div className="absolute inset-0 z-0 scale-[1.01]">
           <ReactPlayer
@@ -209,10 +309,11 @@ export const WatchPartyPlayer = ({
             volume={currentVolume}
             muted={isMuted}
             onReady={() => setIsReady(true)}
-            onBuffer={() => setStatus('buffering')}
-            onBufferEnd={() => setStatus('watching')}
+            onBuffer={() => setStatus("buffering")}
+            onBufferEnd={() => setStatus("watching")}
+            playbackRate={playbackRate}
             config={{
-              youtube: { playerVars: { controls: 0, modestbranding: 1, rel: 0, disablekb: 1 } }
+              youtube: { playerVars: { controls: 0, modestbranding: 1, rel: 0, disablekb: 1 } },
             }}
           />
         </div>
@@ -238,6 +339,27 @@ export const WatchPartyPlayer = ({
         </div>
       )}
 
+      {/* Buffering Indicator */}
+      <AnimatePresence>
+        {playbackState.isBuffering && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none"
+          >
+            <div className="flex flex-col items-center gap-4">
+              <div className="relative">
+                <div className="w-16 h-16 border-2 border-white/10 rounded-full" />
+                <Loader2 className="absolute inset-0 m-auto h-8 w-8 animate-spin text-red-500" />
+              </div>
+              <p className="text-sm font-medium text-white/60">Buffering…</p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Reactions Layer */}
       <div className="absolute inset-0 pointer-events-none z-30">
         <AnimatePresence>
           {localReactions.map((r: any) => (
@@ -246,179 +368,267 @@ export const WatchPartyPlayer = ({
         </AnimatePresence>
       </div>
 
+      {/* Controller Badge */}
       <AnimatePresence>
         {showUI && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-0 z-40 p-10 flex flex-col pointer-events-none"
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.3 }}
+            className="absolute top-4 left-4 z-40 pointer-events-none"
           >
-            <div className="flex justify-between items-start pointer-events-none">
-               <div className="flex flex-col gap-3 pointer-events-auto">
-                  {watchParty?.roomCode && (
-                  <div className="flex items-center gap-2 p-1.5 bg-black/60 backdrop-blur-xl border border-white/10 rounded-2xl">
-                     <div className="flex items-center gap-2 px-3 py-1 bg-white/5 rounded-xl border border-white/5">
-                        <Users size={14} className="text-red-500" />
-                        <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">Room Code:</span>
-                        <span className="text-xs font-black text-white">{watchParty.roomCode}</span>
-                        <button
-                          type="button"
-                          aria-label="Copy room code"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(watchParty.roomCode);
-                              toast.success("Room code copied.");
-                            } catch {
-                              toast.error("Could not copy the room code.");
-                            }
-                          }}
-                          className="ml-1 text-zinc-500 hover:text-white transition-colors"
-                        >
-                           <Layers size={14} />
-                        </button>
-                     </div>
-                     <button 
-                       onClick={() => {
-                         const inviteUrl = `${window.location.origin}/watch-party?roomCode=${encodeURIComponent(watchParty.roomCode)}`;
-                         void navigator.clipboard.writeText(inviteUrl)
-                           .then(() => toast.success('Invite link copied!'))
-                           .catch(() => toast.error('Could not copy the invite link.'));
-                       }}
-                       className="flex items-center gap-2 px-4 py-2 bg-white text-black rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-zinc-200 transition-all"
-                     >
-                        <LinkIcon size={14} />
-                        Copy Link
-                     </button>
-                  </div>
-                  )}
-               </div>
+            {canControlPlayback ? (
+              <div className="flex items-center gap-2 rounded-full bg-black/50 backdrop-blur-md border border-white/10 px-3 py-1.5">
+                {isHost ? (
+                  <Crown size={14} className="text-amber-400" />
+                ) : (
+                  <Gamepad2 size={14} className="text-emerald-400" />
+                )}
+                <span className="text-[11px] font-semibold text-white">
+                  {isHost ? "You are the Host" : "You have playback control"}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-full bg-black/50 backdrop-blur-md border border-white/10 px-3 py-1.5">
+                <Lock size={14} className="text-zinc-400" />
+                <span className="text-[11px] font-semibold text-zinc-300">
+                  Playback controlled by {socketState?.participants?.find((p: any) => p.userId === delegatedControllerId)?.userName || "host"}
+                </span>
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-               <div className={`backdrop-blur-2xl border rounded-2xl px-4 py-3 pointer-events-auto ${socketState.isConnected ? "bg-emerald-500/10 border-emerald-500/20" : "bg-amber-500/10 border-amber-500/20"}`}>
-                  <div className="flex flex-col">
-                     <span className="text-xs font-bold text-white leading-tight">
-                       {socketState.isConnected ? "Room connected" : "Reconnecting to room"}
-                     </span>
-                     <span className="text-[10px] font-medium text-zinc-300/70 mt-0.5">
-                       {socketState.isConnected
-                         ? roomApiResponseMs === null ? "API response not measured" : `Room API response · ${roomApiResponseMs}ms`
-                         : "Realtime connection unavailable"}
-                     </span>
-                  </div>
-               </div>
-            </div>
+      {/* Click-to-play overlay */}
+      <div
+        className="absolute inset-0 z-10 cursor-pointer"
+        onClick={handleTogglePlay}
+        onDoubleClick={handleFullscreen}
+      />
 
-            <div className="mt-auto flex flex-col gap-8 pointer-events-none items-center">
-               <div className="w-full flex items-center justify-between pointer-events-none">
-                  <div className="flex items-center gap-2 p-2 bg-black/40 backdrop-blur-xl border border-white/5 rounded-[24px] pointer-events-auto">
-                     {['❤️', '😂', '😲', '🔥', '👏'].map((emoji, i) => (
-                        <button 
-                           key={i}
-                           onClick={() => sendReaction(['love', 'laugh', 'wow', 'fire', 'clap'][i], userName, currentTime)}
-                           className="w-10 h-10 rounded-xl hover:bg-white/10 flex items-center justify-center text-xl hover:scale-125 transition-all"
-                        >
-                           {emoji}
-                        </button>
-                     ))}
-                     <div className="w-px h-6 bg-white/10 mx-1" />
-                     <button className="w-10 h-10 rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition-colors">
-                        <Smile size={20} />
-                     </button>
-                  </div>
+      {/* Premium Control Bar */}
+      <AnimatePresence>
+        {showUI && (
+          <motion.div
+            initial={{ opacity: 0, y: 30 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 30 }}
+            transition={{ duration: 0.35, ease: [0.4, 0, 0.2, 1] }}
+            className="absolute bottom-0 left-0 right-0 z-40 pointer-events-none"
+          >
+            {/* Gradient backdrop */}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent pointer-events-none" style={{ height: "140px" }} />
 
-                  <div className="flex items-center gap-4 pointer-events-auto">
-                     <div className="flex -space-x-4">
-                        {socketState.participants.filter((participant: any) => participant.status === "online").slice(0, 4).map((p: any) => (
-                           <div key={p.userId} className="flex flex-col items-center gap-2 group/avatar relative">
-                              <div className={`w-12 h-12 rounded-full border-4 border-zinc-900 bg-zinc-800 relative overflow-hidden ring-2 ${p.isHost ? 'ring-amber-500/50' : 'ring-emerald-500/50'}`}>
-                                 {p.avatarUrl ? (
-                                   <Image src={p.avatarUrl} alt="" fill unoptimized className="object-cover" />
-                                 ) : (
-                                   <span className="flex h-full w-full items-center justify-center text-sm font-semibold text-white/80">
-                                     {(p.userName.trim()[0] || "?").toUpperCase()}
-                                   </span>
-                                 )}
-                                 <div className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-zinc-900 bg-emerald-500" />
-                              </div>
-                              <div className="flex flex-col items-center absolute -top-10 opacity-0 group-hover/avatar:opacity-100 transition-opacity">
-                                 <span className="text-[9px] font-bold text-white bg-black/60 px-2 py-0.5 rounded-full backdrop-blur-md uppercase tracking-tighter whitespace-nowrap">
-                                    {p.userName}
-                                 </span>
-                                 {p.isHost && <span className="text-[7px] font-black text-amber-500 uppercase">HOST</span>}
-                              </div>
-                           </div>
-                        ))}
-                        {socketState.participants.filter((participant: any) => participant.status === "online").length > 4 && (
-                           <div className="flex flex-col items-center gap-2">
-                              <div className="w-12 h-12 rounded-full border-4 border-zinc-900 bg-zinc-900 flex items-center justify-center text-xs font-black text-white ring-2 ring-white/10">
-                                 +{socketState.participants.filter((participant: any) => participant.status === "online").length - 4}
-                              </div>
-                           </div>
-                        )}
-                     </div>
-                  </div>
+            <div className="relative flex flex-col gap-3 px-4 pb-4 sm:px-8 lg:px-10 pointer-events-auto">
+              {/* Progress Bar */}
+              <div
+                className="group/progress relative h-1.5 w-full cursor-pointer"
+                onMouseDown={handleProgressDragStart}
+                onMouseMove={handleProgressDragMove}
+                onMouseUp={handleProgressDragEnd}
+                onMouseLeave={() => { handleProgressDragEnd(); handleProgressLeave(); }}
+              >
+                {/* Track */}
+                <div className="absolute inset-0 rounded-full bg-white/10" />
 
-                  <div className="w-20" />
-               </div>
+                {/* Buffered */}
+                <div
+                  className="absolute h-full rounded-full bg-white/20"
+                  style={{ width: `${bufferedPercent}%` }}
+                />
 
-               {watchParty?.videoUrl && <div className="w-full bg-black/60 backdrop-blur-3xl border border-white/5 rounded-[32px] p-6 flex flex-col gap-6 pointer-events-auto shadow-2xl">
-                  <div 
-                    className={`group/progress relative h-1.5 w-full bg-white/5 rounded-full ${socketState.isHost ? 'cursor-pointer' : 'cursor-default pointer-events-none opacity-80'}`}
-                    onClick={handleSeek}
+                {/* Hover preview */}
+                {hoverTime !== null && (
+                  <div
+                    className="absolute h-full rounded-full bg-white/10"
+                    style={{ width: `${hoverPercent}%` }}
+                  />
+                )}
+
+                {/* Played */}
+                <div
+                  className="absolute h-full rounded-full bg-gradient-to-r from-red-600 to-red-500 shadow-[0_0_12px_rgba(239,68,68,0.5)] transition-all duration-150"
+                  style={{ width: `${progressPercent}%` }}
+                />
+
+                {/* Draggable thumb */}
+                <div
+                  className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-white rounded-full shadow-lg transition-transform ${isDragging ? "scale-125" : "group-hover/progress:scale-110"} ${canControlPlayback ? "" : "opacity-0"}`}
+                  style={{ left: `${progressPercent}%` }}
+                />
+
+                {/* Hover time tooltip */}
+                {hoverTime !== null && (
+                  <div
+                    className="absolute bottom-5 -translate-x-1/2 px-2 py-1 rounded-md bg-black/80 text-[10px] font-semibold text-white pointer-events-none"
+                    style={{ left: `${hoverPercent}%` }}
                   >
-                     <div 
-                       className="absolute h-full bg-red-600 rounded-full shadow-[0_0_15px_rgba(220,38,38,0.5)] transition-all duration-300"
-                       style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
-                     />
-                     <div 
-                       className="absolute top-1/2 -translate-y-1/2 w-4 h-4 bg-white rounded-full border-4 border-red-600 shadow-xl opacity-0 group-hover/progress:opacity-100 transition-opacity"
-                       style={{ left: `calc(${(currentTime / (duration || 1)) * 100}% - 8px)` }}
-                     />
+                    {formatTime(hoverTime)}
+                  </div>
+                )}
+              </div>
+
+              {/* Controls Row */}
+              <div className="flex items-center justify-between gap-2">
+                {/* Left: Play/Pause + Skip */}
+                <div className="flex items-center gap-2 sm:gap-4">
+                  <motion.button
+                    whileTap={{ scale: 0.9 }}
+                    onClick={handleTogglePlay}
+                    disabled={!canControlPlayback}
+                    className="flex items-center justify-center w-10 h-10 rounded-full text-white hover:bg-white/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {playbackState.isPlaying ? (
+                      <Pause size={22} fill="currentColor" />
+                    ) : (
+                      <Play size={22} fill="currentColor" className="ml-0.5" />
+                    )}
+                  </motion.button>
+
+                  <motion.button
+                    whileTap={{ scale: 0.9 }}
+                    onClick={() => handleSkip(-10)}
+                    disabled={!canControlPlayback}
+                    className="hidden sm:flex items-center justify-center w-9 h-9 rounded-full text-white/70 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <RotateCcw size={18} />
+                  </motion.button>
+
+                  <motion.button
+                    whileTap={{ scale: 0.9 }}
+                    onClick={() => handleSkip(10)}
+                    disabled={!canControlPlayback}
+                    className="hidden sm:flex items-center justify-center w-9 h-9 rounded-full text-white/70 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <RotateCw size={18} />
+                  </motion.button>
+
+                  {/* Volume */}
+                  <div
+                    className="relative flex items-center"
+                    onMouseEnter={() => setShowVolumeSlider(true)}
+                    onMouseLeave={() => setShowVolumeSlider(false)}
+                  >
+                    <motion.button
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => setIsMuted(!isMuted)}
+                      className="flex items-center justify-center w-9 h-9 rounded-full text-white/70 hover:text-white hover:bg-white/10 transition-colors"
+                    >
+                      {isMuted || currentVolume === 0 ? <VolumeX size={20} /> : <Volume2 size={20} />}
+                    </motion.button>
+
+                    <AnimatePresence>
+                      {showVolumeSlider && (
+                        <motion.div
+                          initial={{ opacity: 0, width: 0 }}
+                          animate={{ opacity: 1, width: "auto" }}
+                          exit={{ opacity: 0, width: 0 }}
+                          className="overflow-hidden ml-1"
+                        >
+                          <input
+                            type="range"
+                            min="0"
+                            max="1"
+                            step="0.05"
+                            value={isMuted ? 0 : currentVolume}
+                            onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
+                            className="w-20 accent-red-500 cursor-pointer"
+                          />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
 
-                  <div className="flex items-center justify-between">
-                     <div className="flex items-center gap-8">
-                        <div className="flex items-center gap-4">
-                           <button 
-                             onClick={handleTogglePlay}
-                             className="w-10 h-10 flex items-center justify-center text-white hover:text-red-500 transition-colors"
-                           >
-                              {playbackState.isPlaying ? <Pause size={28} fill="currentColor" /> : <Play size={28} fill="currentColor" />}
-                           </button>
-                           <button className="w-10 h-10 flex items-center justify-center text-white/40 hover:text-white transition-colors">
-                              <Zap size={20} className="rotate-180" />
-                           </button>
-                           <button className="w-10 h-10 flex items-center justify-center text-white/40 hover:text-white transition-colors">
-                              <Zap size={20} />
-                           </button>
-                        </div>
+                  {/* Time Display */}
+                  <span className="text-xs font-medium text-white/50 tabular-nums tracking-wider">
+                    {formatTime(currentTime)} <span className="text-white/20 mx-1">/</span> {formatTime(duration)}
+                  </span>
+                </div>
 
-                        <div className="flex items-center gap-4">
-                           <button onClick={() => setIsMuted(!isMuted)} className="text-zinc-500 hover:text-white transition-colors">
-                              <Volume2 size={20} className={isMuted ? 'text-red-500' : ''} />
-                           </button>
-                           <div className="w-32 h-1 bg-white/5 rounded-full overflow-hidden">
-                              <div className="h-full bg-white rounded-full" style={{ width: `${currentVolume * 100}%` }} />
-                           </div>
-                        </div>
+                {/* Right: Settings + PiP + Fullscreen */}
+                <div className="flex items-center gap-1 sm:gap-2">
+                  {/* Settings (speed) */}
+                  <div className="relative">
+                    <motion.button
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => setShowSettings(!showSettings)}
+                      disabled={!canControlPlayback}
+                      className="flex items-center justify-center w-9 h-9 rounded-full text-white/70 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-40"
+                    >
+                      <Settings size={20} />
+                    </motion.button>
 
-                        <span className="text-sm font-bold text-white/40 tracking-widest tabular-nums">
-                           {formatTime(currentTime)} <span className="mx-2 text-zinc-800">/</span> {formatTime(duration)}
-                        </span>
-                     </div>
-
-                     <div className="flex items-center gap-6 text-zinc-500">
-                     <TooltipProvider>
-                       <Tooltip>
-                         <TooltipTrigger asChild>
-                            <button onClick={() => playerRef.current?.getInternalPlayer()?.requestFullscreen()} className="p-1 hover:text-white transition-colors"><Maximize2 size={20} /></button>
-                            </TooltipTrigger>
-                            <TooltipContent>Fullscreen</TooltipContent>
-                          </Tooltip>
-                        </TooltipProvider>
-                     </div>
+                    <AnimatePresence>
+                      {showSettings && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                          transition={{ duration: 0.2 }}
+                          className="absolute bottom-full right-0 mb-3 w-44 rounded-2xl border border-white/10 bg-zinc-900/95 backdrop-blur-xl shadow-2xl overflow-hidden"
+                        >
+                          <div className="px-4 py-3 border-b border-white/5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-white/40">Playback Speed</p>
+                          </div>
+                          <div className="p-2">
+                            {PLAYBACK_RATES.map((rate) => (
+                              <button
+                                key={rate}
+                                onClick={() => handlePlaybackRateChange(rate)}
+                                className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                                  playbackRate === rate
+                                    ? "bg-red-600/20 text-red-400"
+                                    : "text-white/70 hover:bg-white/5 hover:text-white"
+                                }`}
+                              >
+                                <Gauge size={14} />
+                                {rate === 1 ? "Normal" : `${rate}x`}
+                                {playbackRate === rate && <span className="ml-auto text-xs">✓</span>}
+                              </button>
+                            ))}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
-               </div>}
+
+                  {/* Picture-in-Picture */}
+                  <motion.button
+                    whileTap={{ scale: 0.9 }}
+                    onClick={handlePiP}
+                    className="hidden sm:flex items-center justify-center w-9 h-9 rounded-full text-white/70 hover:text-white hover:bg-white/10 transition-colors"
+                  >
+                    <PictureInPicture2 size={20} />
+                  </motion.button>
+
+                  {/* Fullscreen */}
+                  <motion.button
+                    whileTap={{ scale: 0.9 }}
+                    onClick={handleFullscreen}
+                    className="flex items-center justify-center w-9 h-9 rounded-full text-white/70 hover:text-white hover:bg-white/10 transition-colors"
+                  >
+                    {document.fullscreenElement ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
+                  </motion.button>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Center play indicator (for members when video is paused by host) */}
+      <AnimatePresence>
+        {showUI && !playbackState.isPlaying && !playbackState.isBuffering && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.8 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.8 }}
+            className="absolute inset-0 z-15 flex items-center justify-center pointer-events-none"
+          >
+            <div className={`flex items-center justify-center w-16 h-16 rounded-full ${canControlPlayback ? "bg-black/40 backdrop-blur-sm" : "bg-black/20 backdrop-blur-sm opacity-50"}`}>
+              <Play size={28} fill="currentColor" className="text-white ml-1" />
             </div>
           </motion.div>
         )}

@@ -66,6 +66,23 @@ const WatchPartyRoomSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    delegatedControllerId: {
+      type: String,
+      default: null,
+    },
+    defaultQuality: {
+      type: String,
+      enum: ["auto", "360p", "480p", "720p", "1080p", "4k"],
+      default: "auto",
+    },
+    chatEnabled: {
+      type: Boolean,
+      default: true,
+    },
+    roomLocked: {
+      type: Boolean,
+      default: false,
+    },
     currentPlayState: {
       type: String,
       enum: ["playing", "paused"],

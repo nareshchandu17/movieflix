@@ -1,15 +1,17 @@
 "use client";
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Wifi, WifiOff, RefreshCw, Users, CheckCircle, AlertTriangle } from 'lucide-react';
+import { Wifi, WifiOff, RefreshCw, Users, CheckCircle, AlertTriangle, Loader2 } from 'lucide-react';
+import { getCsrfHeaders } from '@/lib/csrf-client';
 
 interface SyncIndicatorProps {
-  profileId: string;
+  profileId?: string;
   contentId?: string;
+  userId?: string;
   className?: string;
 }
 
-interface ConnectedDevice {
+interface DeviceInfo {
   deviceId: string;
   deviceName: string;
   deviceType: string;
@@ -22,153 +24,193 @@ interface SyncStatus {
   connectedDevices: number;
   lastSync: number;
   isSyncing: boolean;
-  hasConflict: boolean;
+  hasError: boolean;
+  isPusherAvailable: boolean;
 }
 
-export default function SyncIndicator({ profileId, contentId, className }: SyncIndicatorProps) {
+type SyncState = 'connecting' | 'online' | 'offline' | 'error' | 'no-pusher';
+
+export default function SyncIndicator({ profileId, contentId, userId, className }: SyncIndicatorProps) {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>({
     isOnline: false,
     connectedDevices: 0,
     lastSync: 0,
     isSyncing: false,
-    hasConflict: false
+    hasError: false,
+    isPusherAvailable: false,
   });
+  const [devices, setDevices] = useState<DeviceInfo[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [pusherConnected, setPusherConnected] = useState(false);
 
-  const [connectedDevices, setConnectedDevices] = useState<ConnectedDevice[]>([]);
-
-  useEffect(() => {
-    if (!profileId) return;
-
-    // Simulate WebSocket connection status
-    const checkConnectionStatus = () => {
-      // In a real implementation, this would check WebSocket connection
-      const wsConnected = Math.random() > 0.1; // 90% chance of being connected
-      
-      setSyncStatus(prev => ({
-        ...prev,
-        isOnline: wsConnected,
-        lastSync: wsConnected ? Date.now() : prev.lastSync
-      }));
-
-      if (wsConnected) {
-        // Simulate connected devices
-        const mockDevices: ConnectedDevice[] = [
-          {
-            deviceId: 'device-1',
-            deviceName: 'iPhone 13 Pro',
-            deviceType: 'mobile',
-            isOnline: true,
-            lastActiveAt: new Date().toISOString()
-          },
-          {
-            deviceId: 'device-2',
-            deviceName: 'MacBook Pro',
-            deviceType: 'desktop',
-            isOnline: Math.random() > 0.3,
-            lastActiveAt: new Date(Date.now() - Math.random() * 3600000).toISOString()
-          },
-          {
-            deviceId: 'device-3',
-            deviceName: 'Samsung TV',
-            deviceType: 'tv',
-            isOnline: Math.random() > 0.5,
-            lastActiveAt: new Date(Date.now() - Math.random() * 7200000).toISOString()
-          }
-        ];
-        
-        setConnectedDevices(mockDevices.filter(d => d.isOnline));
+  // Fetch real device list from the server
+  const fetchDevices = useCallback(async () => {
+    try {
+      const response = await fetch('/api/devices');
+      if (!response.ok) {
+        setSyncStatus(prev => ({ ...prev, hasError: true, isOnline: false }));
+        return;
+      }
+      const data = await response.json();
+      if (data.success && data.devices) {
+        const onlineDevices = data.devices.filter((d: DeviceInfo) => d.isOnline);
+        setDevices(onlineDevices);
         setSyncStatus(prev => ({
           ...prev,
-          connectedDevices: mockDevices.filter(d => d.isOnline).length
-        }));
-      } else {
-        setConnectedDevices([]);
-        setSyncStatus(prev => ({
-          ...prev,
-          connectedDevices: 0
+          connectedDevices: onlineDevices.length,
+          isOnline: onlineDevices.length > 0,
+          hasError: false,
+          lastSync: Date.now(),
         }));
       }
-    };
+    } catch (err) {
+      setSyncStatus(prev => ({ ...prev, hasError: true, isOnline: false }));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-    // Check connection status every 5 seconds
-    const interval = setInterval(checkConnectionStatus, 5000);
-    checkConnectionStatus();
+  // Check if Pusher is configured (client-side check)
+  const checkPusherAvailability = useCallback(() => {
+    const key = process.env.NEXT_PUBLIC_PUSHER_KEY;
+    const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
+    return !!(key && cluster);
+  }, []);
 
-    return () => clearInterval(interval);
-  }, [profileId]);
-
-  // Simulate sync events
+  // Subscribe to Pusher for real-time device status updates
   useEffect(() => {
-    if (!syncStatus.isOnline || !contentId) return;
+    if (!userId) return;
 
-    const simulateSync = () => {
-      setSyncStatus(prev => ({ ...prev, isSyncing: true }));
-      
-      setTimeout(() => {
-        setSyncStatus(prev => ({
-          ...prev,
-          isSyncing: false,
-          lastSync: Date.now()
-        }));
-      }, 1000);
-    };
+    const isPusherAvailable = checkPusherAvailability();
+    setSyncStatus(prev => ({ ...prev, isPusherAvailable }));
 
-    const syncInterval = setInterval(simulateSync, 10000);
-    simulateSync();
+    // Fetch devices immediately and then every 30 seconds as a fallback
+    fetchDevices();
+    const pollInterval = setInterval(fetchDevices, 30_000);
 
-    return () => clearInterval(syncInterval);
-  }, [syncStatus.isOnline, contentId]);
+    // Try to use Pusher for real-time updates if configured
+    if (isPusherAvailable) {
+      try {
+        import('pusher-js').then(({ default: Pusher }) => {
+          const pusher = new Pusher(process.env.NEXT_PUBLIC_PUSHER_KEY!, {
+            cluster: process.env.NEXT_PUBLIC_PUSHER_CLUSTER!,
+            channelAuthorization: {
+              endpoint: '/api/pusher/auth',
+              transport: 'ajax',
+              headersProvider: getCsrfHeaders,
+            },
+          });
+
+          const channel = pusher.subscribe(`private-user-${userId}`);
+
+          channel.bind('pusher:subscription_succeeded', () => {
+            setPusherConnected(true);
+            setSyncStatus(prev => ({ ...prev, isPusherAvailable: true }));
+          });
+
+          channel.bind('pusher:subscription_error', () => {
+            setPusherConnected(false);
+            setSyncStatus(prev => ({ ...prev, isPusherAvailable: false }));
+          });
+
+          // Listen for sync events
+          channel.bind('sync-progress', () => {
+            setSyncStatus(prev => ({ ...prev, isSyncing: true, lastSync: Date.now() }));
+            setTimeout(() => {
+              setSyncStatus(prev => ({ ...prev, isSyncing: false }));
+            }, 1500);
+          });
+
+          channel.bind('sync-watch-progress', () => {
+            setSyncStatus(prev => ({ ...prev, isSyncing: true, lastSync: Date.now() }));
+            setTimeout(() => {
+              setSyncStatus(prev => ({ ...prev, isSyncing: false }));
+            }, 1500);
+          });
+
+          channel.bind('device-registered', () => {
+            fetchDevices();
+          });
+
+          channel.bind('device-revoked', () => {
+            fetchDevices();
+          });
+
+          // Cleanup
+          return () => {
+            channel.unbind_all();
+            pusher.unsubscribe(`private-user-${userId}`);
+            setPusherConnected(false);
+          };
+        });
+      } catch (err) {
+        console.warn('Pusher initialization failed, using polling fallback:', err);
+      }
+    }
+
+    return () => clearInterval(pollInterval);
+  }, [userId, fetchDevices, checkPusherAvailability]);
 
   const formatTimeAgo = (timestamp: number): string => {
+    if (timestamp === 0) return 'Never';
     const now = Date.now();
     const diff = now - timestamp;
-    
-    if (diff < 1000) {
-      return 'Just now';
-    } else if (diff < 60000) {
-      return `${Math.floor(diff / 1000)}s ago`;
-    } else if (diff < 3600000) {
-      return `${Math.floor(diff / 60000)}m ago`;
-    } else {
-      return `${Math.floor(diff / 3600000)}h ago`;
-    }
+    if (diff < 5000) return 'Just now';
+    if (diff < 60000) return `${Math.floor(diff / 1000)}s ago`;
+    if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+    return `${Math.floor(diff / 3600000)}h ago`;
   };
 
+  const getState = (): SyncState => {
+    if (loading) return 'connecting';
+    if (syncStatus.hasError) return 'error';
+    if (!syncStatus.isPusherAvailable && !pusherConnected) return 'no-pusher';
+    if (!syncStatus.isOnline) return 'offline';
+    return 'online';
+  };
+
+  const state = getState();
+
   const getSyncIcon = () => {
-    if (syncStatus.isSyncing) {
-      return <RefreshCw className="w-4 h-4 animate-spin text-yellow-400" />;
-    } else if (!syncStatus.isOnline) {
-      return <WifiOff className="w-4 h-4 text-red-400" />;
-    } else if (syncStatus.hasConflict) {
-      return <AlertTriangle className="w-4 h-4 text-orange-400" />;
-    } else {
-      return <CheckCircle className="w-4 h-4 text-green-400" />;
+    switch (state) {
+      case 'connecting':
+        return <Loader2 className="w-4 h-4 animate-spin text-gray-400" />;
+      case 'online':
+        if (syncStatus.isSyncing) return <RefreshCw className="w-4 h-4 animate-spin text-yellow-400" />;
+        return <CheckCircle className="w-4 h-4 text-green-400" />;
+      case 'offline':
+        return <WifiOff className="w-4 h-4 text-gray-500" />;
+      case 'error':
+        return <AlertTriangle className="w-4 h-4 text-red-400" />;
+      case 'no-pusher':
+        return <Wifi className="w-4 h-4 text-yellow-500" />;
     }
   };
 
   const getSyncMessage = () => {
-    if (syncStatus.isSyncing) {
-      return 'Syncing...';
-    } else if (!syncStatus.isOnline) {
-      return 'Offline';
-    } else if (syncStatus.hasConflict) {
-      return 'Conflict detected';
-    } else if (syncStatus.connectedDevices > 1) {
-      return `${syncStatus.connectedDevices} devices connected`;
-    } else {
-      return 'Synced';
+    switch (state) {
+      case 'connecting':
+        return 'Connecting...';
+      case 'online':
+        if (syncStatus.isSyncing) return 'Syncing...';
+        if (syncStatus.connectedDevices > 1) return `${syncStatus.connectedDevices} devices synced`;
+        return 'Synced';
+      case 'offline':
+        return 'Offline';
+      case 'error':
+        return 'Sync error';
+      case 'no-pusher':
+        return 'Polling sync (no real-time)';
     }
   };
 
   const getSyncColor = () => {
-    if (syncStatus.isSyncing) {
-      return 'text-yellow-400';
-    } else if (!syncStatus.isOnline) {
-      return 'text-red-400';
-    } else if (syncStatus.hasConflict) {
-      return 'text-orange-400';
-    } else {
-      return 'text-green-400';
+    switch (state) {
+      case 'connecting': return 'text-gray-400';
+      case 'online': return syncStatus.isSyncing ? 'text-yellow-400' : 'text-green-400';
+      case 'offline': return 'text-gray-500';
+      case 'error': return 'text-red-400';
+      case 'no-pusher': return 'text-yellow-500';
     }
   };
 
@@ -179,6 +221,9 @@ export default function SyncIndicator({ profileId, contentId, className }: SyncI
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.8 }}
         className={`flex items-center space-x-2 ${className || ''}`}
+        role="status"
+        aria-live="polite"
+        aria-label={`Sync status: ${getSyncMessage()}`}
       >
         {/* Sync Status Icon */}
         <div className={`flex items-center ${getSyncColor()}`}>
@@ -191,7 +236,7 @@ export default function SyncIndicator({ profileId, contentId, className }: SyncI
         </div>
 
         {/* Connected Devices Indicator */}
-        {syncStatus.isOnline && syncStatus.connectedDevices > 1 && (
+        {state === 'online' && syncStatus.connectedDevices > 1 && (
           <div className="flex items-center space-x-1">
             <Users className="w-3 h-3 text-blue-400" />
             <span className="text-xs text-blue-400">
@@ -201,7 +246,7 @@ export default function SyncIndicator({ profileId, contentId, className }: SyncI
         )}
 
         {/* Last Sync Time */}
-        {syncStatus.isOnline && syncStatus.lastSync > 0 && (
+        {state === 'online' && syncStatus.lastSync > 0 && !syncStatus.isSyncing && (
           <div className="text-xs text-gray-400">
             {formatTimeAgo(syncStatus.lastSync)}
           </div>

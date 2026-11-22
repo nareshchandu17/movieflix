@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { Activity, LoaderCircle, MessageSquare, Send, Smile, Users } from "lucide-react";
+import { Activity, LoaderCircle, MessageSquare, Send, Smile, Users, Gamepad2, Crown, Lock } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface ChatMessage {
@@ -38,6 +38,10 @@ interface WatchPartySidePanelProps {
   typingUsers: string[];
   connectionError?: string | null;
   isConnected: boolean;
+  isHost: boolean;
+  delegatedControllerId: string | null;
+  onTransferControl: (userId: string) => Promise<void> | void;
+  onRevokeControl: () => Promise<void> | void;
 }
 
 const EMOJI_OPTIONS = ["😀", "😂", "😍", "🥳", "👏", "❤️", "🍿", "🎬", "🔥", "👍"];
@@ -72,6 +76,10 @@ export const WatchPartySidePanel = ({
   typingUsers,
   connectionError,
   isConnected,
+  isHost,
+  delegatedControllerId,
+  onTransferControl,
+  onRevokeControl,
 }: WatchPartySidePanelProps) => {
   const [activeTab, setActiveTab] = useState<"chat" | "participants" | "activity">("chat");
   const [chatInput, setChatInput] = useState("");
@@ -337,20 +345,56 @@ export const WatchPartySidePanel = ({
               <p className="py-10 text-center text-sm text-zinc-500">No participants are in this room.</p>
             ) : (
               <div className="space-y-2">
-                {participants.map((participant) => (
-                  <div key={participant.userId} className="flex items-center gap-3 rounded-xl border border-white/5 bg-zinc-900/50 p-3">
-                    <Avatar name={participant.userName} src={participant.avatarUrl} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-white">
-                        {participant.userName}{participant.userId === currentUser.id ? " (you)" : ""}
-                      </p>
-                      <p className={`mt-0.5 text-[10px] uppercase tracking-wider ${
-                        participant.status === "online" ? "text-emerald-400" : "text-zinc-500"
-                      }`}>{participant.status}</p>
+                {participants.map((participant) => {
+                  const isDelegated = delegatedControllerId === participant.userId;
+                  const canTransfer = isHost && !participant.isHost && participant.status === "online";
+                  return (
+                    <div key={participant.userId} className={`flex items-center gap-3 rounded-xl border p-3 transition-colors ${
+                      isDelegated ? "border-emerald-500/30 bg-emerald-500/5" : "border-white/5 bg-zinc-900/50"
+                    }`}>
+                      <Avatar name={participant.userName} src={participant.avatarUrl} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-white">
+                          {participant.userName}{participant.userId === currentUser.id ? " (you)" : ""}
+                        </p>
+                        <div className="mt-0.5 flex items-center gap-2">
+                          <span className={`text-[10px] uppercase tracking-wider ${
+                            participant.status === "online" ? "text-emerald-400" : "text-zinc-500"
+                          }`}>{participant.status}</span>
+                          {isDelegated && (
+                            <span className="flex items-center gap-1 text-[10px] font-semibold text-emerald-400">
+                              <Gamepad2 size={10} /> Controller
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {participant.isHost && <span className="flex items-center gap-1 rounded bg-red-600 px-2 py-1 text-[9px] font-bold text-white"><Crown size={10} />HOST</span>}
+                        {isDelegated && !participant.isHost && (
+                          <span className="flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[9px] font-bold text-white"><Gamepad2 size={10} />CTRL</span>
+                        )}
+                        {canTransfer && !isDelegated && (
+                          <button
+                            type="button"
+                            onClick={() => void onTransferControl(participant.userId)}
+                            className="flex items-center gap-1 rounded-lg bg-white/5 px-2 py-1 text-[10px] font-semibold text-white/70 hover:bg-white/10 hover:text-white transition-colors"
+                          >
+                            <Gamepad2 size={11} /> Grant
+                          </button>
+                        )}
+                        {isHost && isDelegated && (
+                          <button
+                            type="button"
+                            onClick={() => void onRevokeControl()}
+                            className="flex items-center gap-1 rounded-lg bg-red-500/10 px-2 py-1 text-[10px] font-semibold text-red-400 hover:bg-red-500/20 transition-colors"
+                          >
+                            <Lock size={11} /> Revoke
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    {participant.isHost && <span className="rounded bg-red-600 px-2 py-1 text-[9px] font-bold text-white">HOST</span>}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </motion.div>

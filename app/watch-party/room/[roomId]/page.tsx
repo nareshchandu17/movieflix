@@ -148,7 +148,10 @@ export default function WatchPartyPage() {
     play,
     pause,
     seek,
-    updateProgress
+    updateProgress,
+    transferControl,
+    revokeControl,
+    roomSettings,
   } = useWatchPartyPusher(
     roomId || null,
     isAskingName ? null : userId,
@@ -312,6 +315,16 @@ export default function WatchPartyPage() {
         onLeave={handleLeave}
         onInvite={handleInvite}
         roomCode={roomId}
+        isHost={socketState.isHost}
+        delegatedControllerId={socketState.delegatedControllerId}
+        delegatedControllerName={
+          socketState.delegatedControllerId
+            ? socketState.participants.find((p) => p.userId === socketState.delegatedControllerId)?.userName ?? null
+            : null
+        }
+        hostName={
+          socketState.participants.find((p) => p.isHost)?.userName ?? undefined
+        }
       />
 
       {/* 2. Main Body Grid */}
@@ -344,33 +357,6 @@ export default function WatchPartyPage() {
               />
             </div>
 
-            {/* Dashboard: room status and host details */}
-            <div className="hidden lg:block shrink-0">
-               <WatchPartyDashboard
-                 isHost={socketState.isHost}
-                 isPlaying={playbackState.isPlaying}
-                 isConnected={socketState.isConnected}
-                 roomApiResponseMs={socketState.isConnected ? roomApiResponseMs : null}
-                 onPlay={() => play(playbackState.currentTime)}
-                 onPause={() => pause(playbackState.currentTime)}
-                 movieTitle={movieData?.movieTitle}
-                 hasVideoSource={Boolean(movieData?.videoUrl)}
-                 hostName={socketState.hostId ? (socketState.participants.find(p => p.socketId === socketState.hostId)?.userName || 'Host') : 'Host'}
-               />
-            </div>
-          </div>
-
-          {/* Footer: Live Stats (Bitrate, Sync Health, Buffer) */}
-          <div className="hidden lg:block shrink-0">
-             <WatchPartyFooter
-               participantsCount={onlineParticipants.length}
-               hostName={socketState.hostId ? (socketState.participants.find(p => p.socketId === socketState.hostId)?.userName || 'Host') : 'Host'}
-               startTime={movieData?.createdAt
-                 ? new Date(movieData.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-                 : "Unavailable"}
-               onLeave={handleLeave}
-               onReport={() => { }}
-             />
           </div>
         </div>
 
@@ -423,6 +409,10 @@ export default function WatchPartyPage() {
             typingUsers={typingUsers}
             connectionError={socketState.error}
             isConnected={socketState.isConnected}
+            isHost={socketState.isHost}
+            delegatedControllerId={socketState.delegatedControllerId}
+            onTransferControl={transferControl}
+            onRevokeControl={revokeControl}
           />
         </div>
       </div>

@@ -45,3 +45,6 @@ testsprite_tests\tmp\config.json
 # generated artifacts
 eslint-report.json
 audit_results.json
+
+# download engine storage
+/storage/

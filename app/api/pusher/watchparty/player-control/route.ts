@@ -44,9 +44,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Room not found" }, { status: 404 });
     }
 
-    // Only host can control playback
-    if (room.hostId.toString() !== session.user.id) {
-      return NextResponse.json({ error: "Forbidden: Only host can control playback" }, { status: 403 });
+    // Only host or delegated controller can control playback
+    const isHost = room.hostId.toString() === session.user.id;
+    const isDelegatedController = room.delegatedControllerId === session.user.id;
+    if (!isHost && !isDelegatedController) {
+      return NextResponse.json({ error: "Forbidden: Only host or delegated controller can control playback" }, { status: 403 });
     }
 
     const updateData: any = { lastUpdated: new Date() };
@@ -60,19 +62,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid action" }, { status: 400 });
     }
 
+    // Build query: allow host OR delegated controller
+    const controllerQuery = {
+      _id: room._id,
+      isActive: true,
+      "participants.userId": session.user.id,
+      $or: [
+        { hostId: session.user.id },
+        { delegatedControllerId: session.user.id },
+      ],
+    };
     const updatedRoom = await WatchPartyRoom.findOneAndUpdate(
-      {
-        _id: room._id,
-        isActive: true,
-        hostId: session.user.id,
-        "participants.userId": session.user.id,
-      },
+      controllerQuery,
       updateData,
       { new: true }
     );
-    if (!updatedRoom) {
-      return NextResponse.json({ error: "You are no longer an active room host" }, { status: 403 });
-    }
 
     // Trigger Pusher player-control event
     await triggerRoomEvent(roomId, "player-control", {
