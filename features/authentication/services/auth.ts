@@ -13,6 +13,8 @@ import Collection from "@/features/history/models/Collection";
 import {
   createSessionRecord,
   normalizeSessionVersion,
+  revokeSingleSession,
+  sanitizeDeviceId,
   validateSession,
 } from "@/features/authentication/services/session";
 import type { AuthOptions } from "next-auth";
@@ -344,10 +346,22 @@ export const authOptions: AuthOptions = {
           );
         }
 
+        // Read the device ID cookie issued by the client (when in a request scope)
+        // so the persistent SessionRecord is bound to this device from creation.
+        let deviceId: string | null = null;
+        try {
+          const { cookies } = await import("next/headers");
+          const cookieStore = await cookies();
+          deviceId = sanitizeDeviceId(cookieStore.get("mf_device_id")?.value);
+        } catch {
+          // Outside a Next.js request scope (e.g. unit tests) — device binding occurs on POST /api/devices
+        }
+
         // Fail closed: if SessionRecord persistence fails, do not issue an unbacked JWT.
         const sessionRecord = await createSessionRecord({
           userId: user.id,
           sessionVersion,
+          deviceId,
           existingSessionId:
             typeof token.sessionId === "string" ? token.sessionId : undefined,
         });
@@ -426,6 +440,20 @@ export const authOptions: AuthOptions = {
       if (url.startsWith("/")) return `${baseUrl}${url}`;
       else if (new URL(url).origin === baseUrl) return url;
       return baseUrl;
+    },
+  },
+
+  events: {
+    async signOut({ token }: any) {
+      try {
+        await revokeSingleSession({
+          userId: token?.id,
+          sessionId: token?.sessionId,
+          reason: "signout",
+        });
+      } catch (error) {
+        console.error("Failed to revoke SessionRecord on signOut:", error);
+      }
     },
   },
 

@@ -27,6 +27,49 @@ export interface CreateSessionInput {
   existingSessionId?: string;
 }
 
+export function sanitizeDeviceId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 128) return null;
+  if (!/^[A-Za-z0-9_-]+$/.test(trimmed)) return null;
+  return trimmed;
+}
+
+export async function bindDeviceToSession(params: {
+  userId: string;
+  sessionId: string;
+  deviceId: string;
+}) {
+  const { userId, sessionId } = params;
+  const deviceId = sanitizeDeviceId(params.deviceId);
+  if (
+    !userId ||
+    !mongoose.Types.ObjectId.isValid(userId) ||
+    !sessionId ||
+    !deviceId
+  ) {
+    return null;
+  }
+
+  await connectDB();
+
+  return await SessionRecord.findOneAndUpdate(
+    {
+      sessionId,
+      userId: new mongoose.Types.ObjectId(userId),
+      isActive: true,
+      status: "active",
+    },
+    {
+      $set: {
+        deviceId,
+        lastVerifiedAt: new Date(),
+      },
+    },
+    { returnDocument: "after" }
+  );
+}
+
 export async function createSessionRecord(input: CreateSessionInput) {
   if (!input.userId || !mongoose.Types.ObjectId.isValid(input.userId)) {
     throw new Error("Invalid userId for session creation");
@@ -36,6 +79,7 @@ export async function createSessionRecord(input: CreateSessionInput) {
 
   const userObjectId = new mongoose.Types.ObjectId(input.userId);
   const version = normalizeSessionVersion(input.sessionVersion);
+  const normalizedDeviceId = sanitizeDeviceId(input.deviceId);
 
   // Idempotency: if a valid active session already exists for this callback invocation, reuse it.
   if (input.existingSessionId) {
@@ -46,6 +90,10 @@ export async function createSessionRecord(input: CreateSessionInput) {
       status: "active",
     });
     if (existing && existing.expiresAt > new Date()) {
+      if (normalizedDeviceId && !existing.deviceId) {
+        existing.deviceId = normalizedDeviceId;
+        await existing.save?.();
+      }
       return existing;
     }
   }
@@ -57,7 +105,7 @@ export async function createSessionRecord(input: CreateSessionInput) {
     sessionId,
     userId: userObjectId,
     sessionVersion: version,
-    deviceId: input.deviceId || null,
+    deviceId: normalizedDeviceId,
     status: "active",
     isActive: true,
     expiresAt,
@@ -213,8 +261,52 @@ export async function validateSession(
 }
 
 /**
+ * Revoke a single persistent SessionRecord belonging to the given user
+ * (used by NextAuth's events.signOut hook for normal sign-out).
+ */
+export async function revokeSingleSession(params: {
+  userId?: unknown;
+  sessionId?: unknown;
+  reason?: "signout" | "device_revoked" | "account_disabled";
+}) {
+  const { userId, sessionId, reason = "signout" } = params;
+  if (
+    typeof userId !== "string" ||
+    !userId ||
+    !mongoose.Types.ObjectId.isValid(userId) ||
+    typeof sessionId !== "string" ||
+    !sessionId.trim()
+  ) {
+    return { revoked: false, revokedSessions: 0 };
+  }
+
+  await connectDB();
+
+  const result = await SessionRecord.updateMany(
+    {
+      userId: new mongoose.Types.ObjectId(userId),
+      sessionId: sessionId.trim(),
+      isActive: true,
+    },
+    {
+      $set: {
+        status: "revoked",
+        isActive: false,
+        revokedAt: new Date(),
+        revokedReason: reason,
+      },
+    }
+  );
+
+  const revokedSessions = result.modifiedCount ?? 0;
+  return { revoked: revokedSessions > 0, revokedSessions };
+}
+
+/**
  * Global sign-out: atomically increments User.sessionVersion and revokes all active
  * SessionRecord, LoginActivity, and Device records for that user.
+ * Uses a MongoDB transaction when supported (replica sets / Atlas), with a safe
+ * fallback that always increments sessionVersion first.
  */
 export async function revokeAllUserSessions(userId: string) {
   if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
@@ -226,20 +318,22 @@ export async function revokeAllUserSessions(userId: string) {
   const userObjectId = new mongoose.Types.ObjectId(userId);
   const now = new Date();
 
-  const updatedUser = (await User.findByIdAndUpdate(
-    userObjectId,
-    { $inc: { sessionVersion: 1 } },
-    { new: true }
-  )
-    .select("sessionVersion")
-    .lean()) as any;
+  const runUpdates = async (dbSession?: mongoose.ClientSession) => {
+    const sessionOpt = dbSession ? { session: dbSession } : {};
 
-  if (!updatedUser) {
-    throw new Error("User not found during global session revocation");
-  }
+    const updatedUser = (await User.findByIdAndUpdate(
+      userObjectId,
+      { $inc: { sessionVersion: 1 } },
+      { returnDocument: "after", ...sessionOpt }
+    )
+      .select("sessionVersion")
+      .lean()) as any;
 
-  const [sessionResult] = await Promise.all([
-    SessionRecord.updateMany(
+    if (!updatedUser) {
+      throw new Error("User not found during global session revocation");
+    }
+
+    const sessionResult = await SessionRecord.updateMany(
       { userId: userObjectId, isActive: true },
       {
         $set: {
@@ -248,22 +342,53 @@ export async function revokeAllUserSessions(userId: string) {
           revokedAt: now,
           revokedReason: "signout_all",
         },
-      }
-    ),
-    LoginActivity.updateMany(
-      { userId: userObjectId, isActive: true },
-      { $set: { isActive: false, logoutTime: now } }
-    ),
-    Device.updateMany(
-      { userId: userObjectId },
-      { $set: { isActive: false, lastSeenAt: now } }
-    ),
-  ]);
+      },
+      sessionOpt
+    );
 
-  return {
-    sessionVersion: normalizeSessionVersion(updatedUser.sessionVersion),
-    revokedSessions: sessionResult.modifiedCount ?? 0,
+    await LoginActivity.updateMany(
+      { userId: userObjectId, isActive: true },
+      { $set: { isActive: false, logoutTime: now } },
+      sessionOpt
+    );
+
+    await Device.updateMany(
+      { userId: userObjectId },
+      { $set: { isActive: false, lastSeenAt: now } },
+      sessionOpt
+    );
+
+    return {
+      sessionVersion: normalizeSessionVersion(updatedUser.sessionVersion),
+      revokedSessions: sessionResult.modifiedCount ?? 0,
+    };
   };
+
+  const canUseTransaction =
+    typeof mongoose.startSession === "function" &&
+    mongoose.connection?.readyState === 1;
+
+  if (!canUseTransaction) {
+    return await runUpdates();
+  }
+
+  const dbSession = await mongoose.startSession();
+  try {
+    let result!: { sessionVersion: number; revokedSessions: number };
+    await dbSession.withTransaction(async () => {
+      result = await runUpdates(dbSession);
+    });
+    return result;
+  } catch (txError: any) {
+    const msg = String(txError?.message || "");
+    const unsupportedTx =
+      txError?.code === 20 ||
+      /Transaction numbers are only allowed on a replica set/i.test(msg);
+    if (!unsupportedTx) throw txError;
+    return await runUpdates();
+  } finally {
+    await dbSession.endSession();
+  }
 }
 
 /**

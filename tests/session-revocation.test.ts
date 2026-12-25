@@ -172,6 +172,12 @@ function createMapModel(map: Map<string, any>, extras: Record<string, any> = {})
       }
       return { modifiedCount: count };
     },
+    findOneAndUpdate(filter: Record<string, any>, update: any) {
+      assertDbUp();
+      const found = Array.from(map.values()).find((d) => matchFilter(d, filter)) || null;
+      if (found) applyUpdate(found, update);
+      return makeQuery(found);
+    },
     async findOneAndDelete(filter: Record<string, any>) {
       assertDbUp();
       for (const [k, d] of map.entries()) {
@@ -605,5 +611,118 @@ test('signout-all and device logout reject unauthenticated requests with 401', a
       )
     ).status,
     401
+  );
+});
+
+// ─────────────────────────────────────────────────────────────
+// 7. Device-to-session binding enables full JWT revocation
+// ─────────────────────────────────────────────────────────────
+test('bindDeviceToSession binds an unbound session and device revocation invalidates its JWT', async () => {
+  resetStore();
+
+  // Session created without deviceId initially (deviceId: null)
+  const record = await sessionService.createSessionRecord({
+    userId: USER_A_ID.toString(),
+    sessionVersion: 1,
+    deviceId: null,
+  });
+  assert.equal(record.deviceId, null);
+
+  // Invalid deviceId rejected by sanitizer
+  assert.equal(sessionService.sanitizeDeviceId('bad device/id!'), null);
+
+  // Cross-user bind MUST NOT attach User B's device to User A's session
+  const crossBind = await sessionService.bindDeviceToSession({
+    userId: USER_B_ID.toString(),
+    sessionId: record.sessionId,
+    deviceId: 'dev-spoof',
+  });
+  assert.equal(crossBind, null);
+  assert.equal(sessions.get(record._id.toString()).deviceId, null);
+
+  // Same-user bind succeeds
+  const bound = await sessionService.bindDeviceToSession({
+    userId: USER_A_ID.toString(),
+    sessionId: record.sessionId,
+    deviceId: 'dev-bound-1',
+  });
+  assert.ok(bound);
+  assert.equal(bound.deviceId, 'dev-bound-1');
+
+  // Revoking the device now invalidates the corresponding JWT session
+  const rev = await sessionService.revokeDeviceSession({
+    userId: USER_A_ID.toString(),
+    deviceId: 'dev-bound-1',
+  });
+  assert.equal(rev.revoked, true);
+  assert.equal(rev.revokedSessions, 1);
+
+  assert.equal(
+    (
+      await sessionService.validateSession({
+        userId: USER_A_ID.toString(),
+        sessionId: record.sessionId,
+        sessionVersion: 1,
+      })
+    ).valid,
+    false
+  );
+});
+
+// ─────────────────────────────────────────────────────────────
+// 8. Normal sign-out revokes the specific SessionRecord
+// ─────────────────────────────────────────────────────────────
+test('NextAuth events.signOut revokes only the signed-out SessionRecord and blocks stolen JWT replay', async () => {
+  resetStore();
+
+  const s1 = await sessionService.createSessionRecord({
+    userId: USER_A_ID.toString(),
+    sessionVersion: 1,
+  });
+  const s2 = await sessionService.createSessionRecord({
+    userId: USER_A_ID.toString(),
+    sessionVersion: 1,
+  });
+
+  // Cross-user token cannot revoke User A's session
+  await authMod.authOptions.events.signOut({
+    token: { id: USER_B_ID.toString(), sessionId: s1.sessionId },
+  });
+  assert.equal(
+    (
+      await sessionService.validateSession({
+        userId: USER_A_ID.toString(),
+        sessionId: s1.sessionId,
+        sessionVersion: 1,
+      })
+    ).valid,
+    true
+  );
+
+  // Normal sign-out of s1 revokes s1 (with reason: 'signout') and leaves s2 active
+  await authMod.authOptions.events.signOut({
+    token: { id: USER_A_ID.toString(), sessionId: s1.sessionId },
+  });
+  assert.equal(sessions.get(s1._id.toString()).status, 'revoked');
+  assert.equal(sessions.get(s1._id.toString()).revokedReason, 'signout');
+  assert.equal(
+    (
+      await sessionService.validateSession({
+        userId: USER_A_ID.toString(),
+        sessionId: s1.sessionId,
+        sessionVersion: 1,
+      })
+    ).valid,
+    false
+  );
+  assert.equal(
+    (
+      await sessionService.validateSession({
+        userId: USER_A_ID.toString(),
+        sessionId: s2.sessionId,
+        sessionVersion: 1,
+      })
+    ).valid,
+    true
   );
 });

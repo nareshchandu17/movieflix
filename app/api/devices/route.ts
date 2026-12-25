@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
+import { getToken } from "next-auth/jwt";
 import { authOptions } from "@/features/authentication/services/auth";
 import Device from "@/features/authentication/models/Device";
+import {
+  bindDeviceToSession,
+  revokeDeviceSession,
+} from "@/features/authentication/services/session";
 import connectDB from "@/lib/db";
 import { triggerUserEvent } from "@/lib/pusher/server";
 
@@ -77,6 +82,17 @@ export async function POST(req: NextRequest) {
       deviceDetails: { browser, os },
       location,
     });
+
+    // Bind the authenticated user's active SessionRecord to this deviceId server-side
+    // (reads the HttpOnly JWT cookie; sessionId is never exposed to the browser).
+    const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+    if (token?.sessionId && typeof token.sessionId === "string") {
+      await bindDeviceToSession({
+        userId: session.user.id,
+        sessionId: token.sessionId,
+        deviceId,
+      });
+    }
 
     // Notify other devices that a new device was registered
     try {
@@ -160,8 +176,11 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Cannot revoke the current device" }, { status: 400 });
     }
 
-    const result = await (Device as any).deactivateDevice(session.user.id, deviceId);
-    if (!result) {
+    const revocation = await revokeDeviceSession({
+      userId: session.user.id,
+      deviceId,
+    });
+    if (!revocation.revoked) {
       return NextResponse.json({ error: "Device not found or already inactive" }, { status: 404 });
     }
 
