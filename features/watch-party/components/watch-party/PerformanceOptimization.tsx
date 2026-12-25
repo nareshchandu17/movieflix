@@ -150,7 +150,7 @@ export default function PerformanceOptimization({
       const memory = (performance as any).memory;
       memoryUsage = (memory.usedJSHeapSize / memory.jsHeapSizeLimit) * 100;
     } else {
-      // Fallback for Firefox/Safari using a rough estimate or random baseline
+      // Memory API is unavailable in these browsers; avoid inventing a usage value.
       memoryUsage = 0; 
     }
 
