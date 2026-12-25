@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Lightbulb, Sparkles, RefreshCw, AlertCircle } from "lucide-react";
 import { Button } from "@/features/shared/components/ui/button";
 import { TMDBMovieDetail, TMDBTVDetail } from "@/lib/types";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface DidYouKnowSectionProps {
   title: string;
@@ -85,6 +86,7 @@ const DidYouKnowSection = ({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...getCsrfHeaders(),
         },
         body: JSON.stringify(transformedData),
       });

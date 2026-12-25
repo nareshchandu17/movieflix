@@ -402,8 +402,25 @@ export async function proxy(req: NextRequest) {
             )
           );
         }
+        const invalidSessionResponse =
+          pathname === "/"
+            ? NextResponse.next()
+            : NextResponse.redirect(new URL("/", req.url));
+        invalidSessionResponse.cookies.set("next-auth.session-token", "", {
+          path: "/",
+          maxAge: 0,
+          httpOnly: true,
+          sameSite: "lax",
+        });
+        invalidSessionResponse.cookies.set("__Secure-next-auth.session-token", "", {
+          path: "/",
+          maxAge: 0,
+          httpOnly: true,
+          sameSite: "lax",
+          secure: true,
+        });
         return applySecurityHeaders(
-          clearProfileCookie(NextResponse.redirect(new URL("/", req.url)))
+          clearProfileCookie(invalidSessionResponse)
         );
       }
     }

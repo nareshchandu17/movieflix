@@ -148,21 +148,10 @@ const AccountPage = () => {
           },
           body: JSON.stringify({ currentPassword: formData.currentPassword, newEmail: formData.email })
         });
-      } else if (type === 'password') {
-        if (formData.newPassword !== formData.confirmPassword) {
-           toast.error("Passwords do not match");
-           setIsSubmitting(false);
-           return;
-        }
-        res = await fetch('/api/account/password', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ currentPassword: formData.currentPassword, newPassword: formData.newPassword })
-        });
       } else if (type === 'phone') {
         res = await fetch('/api/account/settings', {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...getCsrfHeaders() },
           body: JSON.stringify({ 'profile.phone': formData.phone })
         });
       } else if (type === 'payment') {
@@ -302,10 +291,10 @@ const AccountPage = () => {
                 />
                 <MembershipRow 
                   icon={Lock} 
-                  label="Password" 
-                  value="••••••••••••" 
-                  actionLabel="Change password" 
-                  onClick={() => setModalType("change_password")} 
+                  label="Authentication" 
+                  value="Managed by Google OAuth" 
+                  actionLabel="Google Managed" 
+                  onClick={() => toast.info("Your sign-in is managed by Google. Manage your password in your Google Account.")} 
                 />
                 <MembershipRow 
                   icon={Smartphone} 

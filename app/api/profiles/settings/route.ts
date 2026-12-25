@@ -4,7 +4,7 @@ import { authOptions } from '@/features/authentication/services/auth';
 import connectDB from '@/lib/db';
 import AccountSettings from '@/features/authentication/models/AccountSettings';
 import Profile from '@/features/profile/models/Profile';
-import { hash } from 'bcryptjs';
+import { hash, compare } from 'bcryptjs';
 
 // GET /api/profiles/settings - get account settings
 export async function GET(req: NextRequest) {
@@ -77,7 +77,7 @@ export async function PATCH(req: NextRequest) {
         // Validate PIN if changing parental controls
         if (data.pin && settings.parentalControls.enabled) {
           const currentPin = settings.parentalControls.pin;
-          if (currentPin && currentPin !== data.currentPin) {
+          if (currentPin && (typeof data.currentPin !== 'string' || !(await compare(data.currentPin, currentPin)))) {
             return NextResponse.json(
               { success: false, error: 'Current PIN is incorrect' },
               { status: 400 }
@@ -188,7 +188,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const isValid = settings.parentalControls.pin === pin;
+    const isValid = Boolean(
+      settings.parentalControls.pin &&
+      typeof pin === 'string' &&
+      (await compare(pin, settings.parentalControls.pin))
+    );
     
     return NextResponse.json({
       success: true,

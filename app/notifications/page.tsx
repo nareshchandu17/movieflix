@@ -15,6 +15,7 @@ import NotificationItem from "@/features/settings/components/notifications/Notif
 import { NotificationType } from "@/features/settings/types/notifications";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 export default function NotificationsPage() {
   const queryClient = useQueryClient();
@@ -42,7 +43,7 @@ export default function NotificationsPage() {
   // 2. Mark all as read mutation
   const markAllRead = useMutation({
     mutationFn: async () => {
-      await fetch("/api/notifications/read-all", { method: "PATCH" });
+      await fetch("/api/notifications/read-all", { method: "PATCH", headers: { ...getCsrfHeaders() } });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["notifications"] });

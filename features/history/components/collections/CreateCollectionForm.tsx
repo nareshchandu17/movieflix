@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { X, Plus, Loader2, Check } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { validateCollectionName, MAX_COLLECTION_NAME_LENGTH } from "@/features/history/schemas/collection-validation";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface Collection {
   _id: string;
@@ -53,7 +54,7 @@ export default function CreateCollectionForm({
     try {
       const response = await fetch("/api/collections", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
         body: JSON.stringify({ name: validation.cleanName }),
         signal: controller.signal,
       });

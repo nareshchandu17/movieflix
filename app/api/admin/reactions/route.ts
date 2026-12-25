@@ -3,6 +3,7 @@ import connectDB from '@/lib/db';
 import ReactionClip from '@/features/social/models/ReactionClip';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/features/authentication/services/auth';
+import { isAdminEmail } from '@/lib/admin';
 
 /**
  * GET: List reactions for moderation.
@@ -17,6 +18,10 @@ export async function GET(req: NextRequest) {
     // For now, allowing all logged in users to facilitate development and testing
     if (!session?.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (session.user.role !== 'admin' || !isAdminEmail(session.user.email)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     const { searchParams } = new URL(req.url);
@@ -48,6 +53,10 @@ export async function PATCH(req: NextRequest) {
 
     if (!session?.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (session.user.role !== 'admin' || !isAdminEmail(session.user.email)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     const { id, status, showInFeed, showInMoviePage } = await req.json();

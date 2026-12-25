@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
+import { useRouter } from 'next/navigation';
+import { getCsrfHeaders } from '@/lib/csrf-client';
 import { 
   ShieldCheck, 
   Clock, 
@@ -32,15 +34,22 @@ interface ModerationReaction {
 }
 
 export default function ModerationPage() {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
+  const router = useRouter();
+  const isAdmin = status === 'authenticated' && session?.user?.role === 'admin';
   const [reactions, setReactions] = useState<ModerationReaction[]>([]);
   const [statusFilter, setStatusFilter] = useState<'pending' | 'approved' | 'rejected'>('pending');
   const [loading, setLoading] = useState(true);
   const [actioningId, setActioningId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (status === 'loading') return;
+    if (!isAdmin) {
+      router.replace('/');
+      return;
+    }
     fetchReactions();
-  }, [statusFilter]);
+  }, [status, isAdmin, statusFilter, router]);
 
   const fetchReactions = async () => {
     setLoading(true);
@@ -60,7 +69,7 @@ export default function ModerationPage() {
     try {
       const res = await fetch('/api/admin/reactions', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getCsrfHeaders() },
         body: JSON.stringify({ id, status })
       });
 
@@ -74,16 +83,8 @@ export default function ModerationPage() {
     }
   };
 
-  if (!session) {
-    return (
-      <div className="min-h-screen bg-black flex items-center justify-center p-4">
-        <div className="text-center space-y-4">
-          <ShieldCheck className="w-12 h-12 text-zinc-700 mx-auto" />
-          <h1 className="text-white text-xl font-bold">Admin Access Required</h1>
-          <p className="text-zinc-500">Please sign in to access the moderation dashboard.</p>
-        </div>
-      </div>
-    );
+  if (status === 'loading' || !isAdmin) {
+    return null;
   }
 
   return (

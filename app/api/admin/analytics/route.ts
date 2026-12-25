@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/features/authentication/services/auth";
+import { isAdminEmail } from "@/lib/admin";
 import { connectDB } from "@/lib/db";
 import User from "@/features/authentication/models/User";
 import WatchPartyRoom from "@/features/watch-party/models/WatchPartyRoom";
@@ -10,10 +11,12 @@ export async function GET() {
   try {
     const session = await getServerSession(authOptions);
     
-    // For now, we restrict to any authenticated user. In a real production app, 
-    // you would check session.user.role === 'admin' or similar.
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    if (session.user.role !== "admin" || !isAdminEmail(session.user.email)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     await connectDB();

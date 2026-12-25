@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Plus, Loader2, Check, AlertCircle, Bookmark } from "lucide-react";
 import { validateCollectionName, MAX_COLLECTION_NAME_LENGTH } from "@/features/history/schemas/collection-validation";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 export interface Collection {
   _id: string;
@@ -146,7 +147,7 @@ export default function CreateCollectionModal({
     try {
       const response = await fetch("/api/collections", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
         body: JSON.stringify({ name: validation.cleanName }),
         signal: controller.signal,
       });

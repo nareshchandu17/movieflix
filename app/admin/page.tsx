@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
 import { Users, PlaySquare, TrendingUp, Activity, Film } from "lucide-react";
 import Image from "next/image";
 
@@ -20,11 +22,20 @@ interface AnalyticsData {
 }
 
 export default function AdminAnalyticsPage() {
+  const { data: session, status } = useSession();
+  const router = useRouter();
+  const isAdmin = status === "authenticated" && session?.user?.role === "admin";
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (status === "loading") return;
+    if (!isAdmin) {
+      router.replace("/");
+      return;
+    }
+
     const fetchAnalytics = async () => {
       try {
         const res = await fetch("/api/admin/analytics");
@@ -40,7 +51,11 @@ export default function AdminAnalyticsPage() {
       }
     };
     fetchAnalytics();
-  }, []);
+  }, [status, isAdmin, router]);
+
+  if (status === "loading" || !isAdmin) {
+    return null;
+  }
 
   if (isLoading) {
     return (

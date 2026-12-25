@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Play, Volume2, MessageCircle, Send, Bookmark, Music, MoreVertical } from 'lucide-react';
 import { ReactionActions } from './ReactionActions';
 import { useSession } from 'next-auth/react';
+import { getCsrfHeaders } from '@/lib/csrf-client';
 
 interface Reaction {
   _id: string;
@@ -42,7 +43,7 @@ export function ReactionCard({ reaction, isActive }: ReactionCardProps) {
 
     if (isActive && !hasViewed && status === 'authenticated') {
       viewTimer = setTimeout(() => {
-        fetch(`/api/reactions/${reaction._id}/view`, { method: 'POST' })
+        fetch(`/api/reactions/${reaction._id}/view`, { method: 'POST', headers: { ...getCsrfHeaders() } })
           .catch(() => undefined);
         setHasViewed(true);
       }, 2000);

@@ -11,6 +11,7 @@
 
 import { useState, useCallback } from "react";
 import { PlanTier, BillingCycle } from "@/features/payments/types/payment";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 // ============================================================
 // useRazorpay Hook — MovieFlix
@@ -84,7 +85,7 @@ export function useRazorpay({
         // ─── Create order ───────────────────────────────────
         const orderRes = await fetch("/api/payment/create-order", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
           body: JSON.stringify({ planId, billingCycle }),
         });
 
@@ -107,7 +108,7 @@ export function useRazorpay({
           setState("verifying");
           const verifyRes = await fetch("/api/payment/verify", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
             body: JSON.stringify({
               razorpay_order_id: orderData.orderId,
               razorpay_payment_id: `pay_mock_${Math.random().toString(36).substring(2, 10)}`,
@@ -167,7 +168,7 @@ export function useRazorpay({
                 // ─── Verify payment ─────────────────────────
                 const verifyRes = await fetch("/api/payment/verify", {
                   method: "POST",
-                  headers: { "Content-Type": "application/json" },
+                  headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
                   body: JSON.stringify({
                     ...response,
                     subscriptionId: orderData.subscriptionId,

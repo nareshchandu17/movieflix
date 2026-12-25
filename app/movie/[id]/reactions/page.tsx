@@ -30,7 +30,7 @@ export default function ReactionsPage({ params }: ReactionsPageProps) {
         setReactions(data.reactions || []);
         
         // Fetch movie details for title using secure API route
-        const movieRes = await fetch(`/api/tmdb/movie/${movieId}`);
+        const movieRes = await fetch(`/api/movie/${movieId}`);
         if (movieRes.ok) {
            const movieData = await movieRes.json();
            setMovieTitle(movieData.title);

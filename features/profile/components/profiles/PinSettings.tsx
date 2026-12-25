@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Lock, Unlock, Loader2, Check, X, ShieldCheck } from "lucide-react";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface PinSettingsProps {
   profileId: string;
@@ -59,7 +60,7 @@ export default function PinSettings({
     try {
       const res = await fetch("/api/profiles/set-pin", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
         body: JSON.stringify({ profileId, pin }),
       });
       const data = await res.json();
@@ -93,7 +94,7 @@ export default function PinSettings({
     try {
       const res = await fetch("/api/profiles/remove-pin", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
         body: JSON.stringify({ profileId, currentPin }),
       });
       const data = await res.json();

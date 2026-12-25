@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 import { TMDBTVDetail, TMDBCredits, TMDBTVResponse, TMDBSeasonDetail, TMDBVideosResponse } from "@/lib/types";
 
 export const seriesService = {
@@ -7,6 +8,7 @@ export const seriesService = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...getCsrfHeaders(),
       },
       body: JSON.stringify({
         id: seriesId,

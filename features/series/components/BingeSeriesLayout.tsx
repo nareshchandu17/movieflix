@@ -59,6 +59,7 @@ const AIInsights = ({ seriesId, seriesTitle, onShowMap }: { seriesId: number, se
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            ...getCsrfHeaders(),
           },
           body: JSON.stringify({
             id: seriesId,

@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Lock, Loader2, X, ShieldAlert } from "lucide-react";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface PinModalProps {
   isOpen: boolean;
@@ -77,7 +78,7 @@ export default function PinModal({ isOpen, onClose, onSuccess, profileName, prof
     try {
       const res = await fetch("/api/profiles/verify-pin", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
         body: JSON.stringify({ profileId, pin: submittedPin }),
       });
       const data = await res.json();

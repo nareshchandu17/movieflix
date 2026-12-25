@@ -6,6 +6,7 @@ import CollectionItem from "./CollectionItem";
 import CreateCollectionForm from "./CreateCollectionForm";
 import CollectionToast from "./CollectionToast";
 import { TMDBMovie, TMDBTVShow } from "@/lib/types";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface Collection {
   _id: string;
@@ -78,7 +79,7 @@ const CollectionPopup: React.FC<CollectionPopupProps> = ({
       if (isSaved) {
         const response = await fetch("/api/collections/remove", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
           body: JSON.stringify({ collectionId, tmdbId: media.id }),
         });
 
@@ -89,7 +90,7 @@ const CollectionPopup: React.FC<CollectionPopupProps> = ({
       } else {
         const response = await fetch("/api/collections/add", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
           body: JSON.stringify({
             collectionIds: [collectionId],
             tmdbId: media.id,

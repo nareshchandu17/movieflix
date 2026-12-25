@@ -146,7 +146,7 @@ const CreepyCarousel = ({ className = "" }: CreepyCarouselProps) => {
 
         // Try to fetch real data first
         try {
-          const response = await fetch('/api/discover/movie?genre=27&minRating=6.5&sortBy=popularity.desc&page=1');
+          const response = await fetch('/api/tmdb/discover/movie?genre=27&minRating=6.5&sortBy=popularity.desc&page=1');
           if (!response.ok) {
             throw new Error('API request failed');
           }

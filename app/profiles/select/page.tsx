@@ -11,6 +11,7 @@ import { useProfiles } from "@/features/profile/hooks/useProfiles";
 import type { Profile } from "@/features/profile/types/profiles";
 import PinModal from "@/features/profile/components/profiles/PinModal";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 export default function ProfileSelectPage() {
   const router = useRouter();
@@ -33,7 +34,7 @@ export default function ProfileSelectPage() {
           // Call select API directly with PIN included
           const res = await fetch("/api/profiles/select", {
             method: "PATCH",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
             body: JSON.stringify({ profileId: profile.profileId, pin: verifiedPin }),
           });
           const data = await res.json();

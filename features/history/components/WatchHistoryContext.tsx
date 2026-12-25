@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useState, useRef, ReactNode } from 'react';
 import { useSession } from 'next-auth/react';
 import { getDeviceId } from '@/lib/device-identity';
+import { getCsrfHeaders } from '@/lib/csrf-client';
 
 interface WatchHistoryItem {
   _id: string;
@@ -129,7 +130,7 @@ export function WatchHistoryProvider({ children }: { children: ReactNode }) {
       const deviceId = getDeviceId();
       const response = await fetch('/api/history/progress', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getCsrfHeaders() },
         body: JSON.stringify({
           contentId,
           progress,
@@ -168,7 +169,7 @@ export function WatchHistoryProvider({ children }: { children: ReactNode }) {
       if (contentId) params.append('contentId', contentId);
       if (olderThan) params.append('olderThan', olderThan.toString());
 
-      const response = await fetch(`/api/history?${params}`, { method: 'DELETE' });
+      const response = await fetch(`/api/history?${params}`, { method: 'DELETE', headers: { ...getCsrfHeaders() } });
       if (response.ok) {
         debouncedFetchHistory();
       }

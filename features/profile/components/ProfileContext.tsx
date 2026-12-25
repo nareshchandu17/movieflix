@@ -342,7 +342,7 @@ export const ProfileProvider = ({ children }: { children: React.ReactNode }) => 
 
   const verifyPin = useCallback(async (pin: string) => {
     try {
-      const response = await fetch('/api/profiles/settings/verify-pin', {
+      const response = await fetch('/api/profiles/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getCsrfHeaders() },
         body: JSON.stringify({ pin })

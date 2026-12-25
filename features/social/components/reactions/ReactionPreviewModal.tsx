@@ -5,6 +5,7 @@ import { X, RefreshCcw, Share2, Loader2, Globe, EyeOff } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface ReactionPreviewModalProps {
   blob: Blob;
@@ -63,6 +64,7 @@ export function ReactionPreviewModal({
 
       const response = await fetch("/api/reactions/create", {
         method: "POST",
+        headers: { ...getCsrfHeaders() },
         body: formData,
       });
 

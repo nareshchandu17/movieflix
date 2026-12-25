@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Volume2, Clock, Users, ScrollText, PlayCircle } from "lucide-react";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface CatchUpModalProps {
   contentId: string;
@@ -22,7 +23,7 @@ export default function CatchUpModal({ contentId, contentType, skippedFrom, skip
       try {
         const response = await fetch("/api/catch-up/summary", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
           body: JSON.stringify({ 
             contentId, 
             contentType, 

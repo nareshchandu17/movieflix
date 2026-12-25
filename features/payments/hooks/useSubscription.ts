@@ -12,6 +12,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { ISubscription, IPayment, SubscriptionPlan, PLANS } from "@/features/payments/types/payment";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 // ============================================================
 // useSubscription Hook — MovieFlix
@@ -74,6 +75,7 @@ export function useSubscription(): UseSubscriptionReturn {
       setCancelling(true);
       const res = await fetch("/api/payment/subscription", {
         method: "DELETE",
+        headers: { ...getCsrfHeaders() },
       });
 
       const json = await res.json();

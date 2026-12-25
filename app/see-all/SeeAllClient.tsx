@@ -14,6 +14,7 @@ import Link from "next/link";
 import { ArrowLeft, Sparkles, Loader2 } from "lucide-react";
 import MediaCard from "@/features/home/components/newpopular/MediaCard";
 import { NormalizedMediaItem, StrategyName } from "@/services/content-engine/types";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 export default function SeeAllClient() {
   const searchParams = useSearchParams();
@@ -40,7 +41,7 @@ export default function SeeAllClient() {
       try {
         const res = await fetch("/api/content-engine/see-all", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
           body: JSON.stringify({
             strategy,
             page: pageNumber,

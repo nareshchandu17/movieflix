@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import Image from "next/image";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 export interface CollectionMediaItem {
   _id: string;
@@ -42,7 +43,7 @@ export default function CollectionCarousel({ title, items: initialItems }: Colle
       setIsDeleting(true);
       const res = await fetch("/api/collections/remove", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
         body: JSON.stringify({
           collectionId: itemToDelete.collectionId,
           tmdbId: itemToDelete.tmdbId

@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 import {
   Dialog,
   DialogContent,
@@ -110,6 +111,7 @@ const AISuggestionModal = ({ isOpen, onClose }: AISuggestionModalProps) => {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            ...getCsrfHeaders(),
           },
           signal: abortControllerRef.current.signal,
         });

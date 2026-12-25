@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import StepProfile from "./StepProfile";
 import StepGenres from "./StepGenres";
 import StepMood from "./StepMood";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface OnboardingData {
   username: string;
@@ -58,6 +59,7 @@ export default function OnboardingCard({ onComplete }: OnboardingCardProps) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...getCsrfHeaders(),
         },
         body: JSON.stringify(onboardingData),
       });

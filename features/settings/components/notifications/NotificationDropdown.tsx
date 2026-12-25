@@ -5,6 +5,7 @@ import { Loader2, BellOff, CheckCircle2, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import NotificationItem from "./NotificationItem";
 import { motion, AnimatePresence } from "framer-motion";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface NotificationDropdownProps {
   onClose: () => void;
@@ -27,7 +28,7 @@ export default function NotificationDropdown({ onClose }: NotificationDropdownPr
   // 2. Mark all as read mutation
   const markAllRead = useMutation({
     mutationFn: async () => {
-      const res = await fetch("/api/notifications/read-all", { method: "PATCH" });
+      const res = await fetch("/api/notifications/read-all", { method: "PATCH", headers: { ...getCsrfHeaders() } });
       return res.json();
     },
     onSuccess: () => {

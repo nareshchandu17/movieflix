@@ -18,6 +18,7 @@ import {
 import { Button } from '@/features/shared/components/ui/button';
 import { getDeviceId } from '@/lib/device-identity';
 import { toast } from 'sonner';
+import { getCsrfHeaders } from '@/lib/csrf-client';
 
 interface Device {
   _id: string;
@@ -100,6 +101,7 @@ export default function DeviceManager({ isOpen, onClose }: DeviceManagerProps) {
       setDeactivating(deviceId);
       const response = await fetch(`/api/devices?deviceId=${deviceId}`, {
         method: 'DELETE',
+        headers: { ...getCsrfHeaders() },
       });
       const data = await response.json();
       if (data.success) {

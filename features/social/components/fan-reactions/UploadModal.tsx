@@ -7,6 +7,7 @@ import { Input } from '@/features/shared/components/ui/input';
 import { Label } from '@/features/shared/components/ui/label';
 import { toast } from 'sonner';
 import { validateReactionUpload } from '@/lib/fan-reactions/validation';
+import { getCsrfHeaders } from '@/lib/csrf-client';
 
 interface UploadModalProps {
   isOpen: boolean;
@@ -60,6 +61,7 @@ export function UploadModal({ isOpen, onClose, onSuccess, defaultMovieId }: Uplo
 
       const response = await fetch('/api/reactions/create', {
         method: 'POST',
+        headers: { ...getCsrfHeaders() },
         body: formData,
       });
 

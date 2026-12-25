@@ -6,6 +6,7 @@ import { ReactionCard } from './ReactionCard';
 import { Loader2, Camera, ChevronUp, ChevronDown, Grid, LayoutList, Trash2, PlayCircle, Video, Clock, CheckCircle2, XCircle, LogIn } from 'lucide-react';
 import { UploadModal } from './UploadModal';
 import { toast } from 'sonner';
+import { getCsrfHeaders } from '@/lib/csrf-client';
 
 interface Reaction {
   _id: string;
@@ -87,7 +88,7 @@ export function ReelsPlayer({ initialReactions = [], movieId }: ReelsPlayerProps
     if (!confirmed) return;
 
     try {
-      const res = await fetch(`/api/reactions?id=${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/reactions?id=${id}`, { method: 'DELETE', headers: { ...getCsrfHeaders() } });
       if (res.ok) {
         setUserReactions(prev => prev.filter(r => r._id !== id));
         setReactions(prev => prev.filter(r => r._id !== id));

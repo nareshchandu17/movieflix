@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Heart } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { getCsrfHeaders } from '@/lib/csrf-client';
 
 interface ReactionActionsProps {
   reactionId: string;
@@ -26,6 +27,7 @@ export function ReactionActions({ reactionId, initialLikes }: ReactionActionsPro
     try {
       const res = await fetch(`/api/reactions/${reactionId}/like`, {
         method: 'POST',
+        headers: { ...getCsrfHeaders() },
       });
       if (!res.ok) throw new Error('Failed to like');
       const data = await res.json();

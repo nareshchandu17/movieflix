@@ -8,6 +8,7 @@ import NextAuth from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
+import { isAdminEmail } from "@/lib/admin";
 import User from "@/features/authentication/models/User";
 import Collection from "@/features/history/models/Collection";
 import {
@@ -369,7 +370,7 @@ export const authOptions: AuthOptions = {
         token.email = user.email;
         token.id = user.id;
         token.onboardingCompleted = dbUser.onboardingCompleted;
-        token.role = dbUser.role || "user";
+        token.role = isAdminEmail(user.email) ? "admin" : "user";
         token.verifiedProfiles = [];
         token.sessionId = sessionRecord.sessionId;
         token.sessionVersion = sessionVersion;
@@ -406,7 +407,7 @@ export const authOptions: AuthOptions = {
       }
 
       token.onboardingCompleted = validation.user.onboardingCompleted;
-      token.role = validation.user.role || "user";
+      token.role = isAdminEmail(token.email || validation.user.email) ? "admin" : "user";
       token.sessionVersion = validation.sessionVersion;
       token.revoked = false;
       return token;
@@ -430,7 +431,7 @@ export const authOptions: AuthOptions = {
         session.user.email = token.email;
         session.user.id = token.id;
         session.user.onboardingCompleted = token.onboardingCompleted;
-        session.user.role = token.role || "user";
+        session.user.role = token.role === "admin" ? "admin" : "user";
         session.user.verifiedProfiles = token.verifiedProfiles || [];
       }
       return session;
