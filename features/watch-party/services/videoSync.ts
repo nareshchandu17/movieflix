@@ -290,6 +290,8 @@ class VideoSyncManager {
    */
   private adaptQuality(): void {
     const { bandwidth, latency } = this.metrics;
+    if (bandwidth <= 0 && latency <= 0) return;
+
     let newQuality: string;
 
     // Quality adaptation logic
