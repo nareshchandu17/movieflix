@@ -35,6 +35,65 @@ export function sanitizeDeviceId(value: unknown): string | null {
   return trimmed;
 }
 
+async function recordLoginActivity(params: {
+  userId: mongoose.Types.ObjectId;
+  sessionId: string;
+  deviceId: string | null;
+}) {
+  try {
+    const requestHeaders = await import("next/headers")
+      .then(({ headers }) => headers())
+      .catch(() => null);
+    const userAgent = requestHeaders?.get("user-agent") || "";
+    const device = params.deviceId
+      ? await Device.findOne({ userId: params.userId, deviceId: params.deviceId })
+          .select("deviceType deviceInfo")
+          .lean()
+      : null;
+    const info = device?.deviceInfo || {};
+    const browser = info.browser ||
+      (userAgent.includes("Edg/") ? "Edge" :
+        userAgent.includes("Firefox/") ? "Firefox" :
+        userAgent.includes("OPR/") ? "Opera" :
+        userAgent.includes("Chrome/") ? "Chrome" :
+        userAgent.includes("Safari/") ? "Safari" : "Unknown");
+    const platform = info.os || info.platform ||
+      (/Android/i.test(userAgent) ? "Android" :
+        /iPhone|iPad|iPod/i.test(userAgent) ? "iOS" :
+        /Windows/i.test(userAgent) ? "Windows" :
+        /Macintosh|Mac OS/i.test(userAgent) ? "macOS" :
+        /Linux/i.test(userAgent) ? "Linux" : "Unknown");
+    const deviceType = device?.deviceType ||
+      (/SmartTV|GoogleTV|AppleTV/i.test(userAgent) ? "tv" :
+        /iPad|Tablet/i.test(userAgent) ? "tablet" :
+        /iPhone|Android.*Mobile/i.test(userAgent) ? "mobile" :
+        /Windows|Macintosh|X11|Linux/i.test(userAgent) ? "desktop" : "web");
+    const ipAddress = requestHeaders?.get("x-real-ip") ||
+      requestHeaders?.get("x-forwarded-for")?.split(",")[0]?.trim() || "Unknown";
+    const location = [
+      requestHeaders?.get("x-vercel-ip-city"),
+      requestHeaders?.get("x-vercel-ip-country-region"),
+      requestHeaders?.get("x-vercel-ip-country"),
+    ].filter(Boolean).join(", ") || "Unknown";
+
+    await LoginActivity.create({
+      userId: params.userId,
+      sessionId: params.sessionId,
+      deviceId: params.deviceId || undefined,
+      location,
+      platform,
+      browser,
+      deviceType,
+      ipAddress,
+      isActive: true,
+      loginTime: new Date(),
+      userAgent: userAgent || undefined,
+    });
+  } catch (error) {
+    console.warn("Login activity could not be recorded:", error instanceof Error ? error.message : error);
+  }
+}
+
 export async function bindDeviceToSession(params: {
   userId: string;
   sessionId: string;
@@ -101,7 +160,7 @@ export async function createSessionRecord(input: CreateSessionInput) {
   const sessionId = generateSessionId();
   const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
 
-  return await SessionRecord.create({
+  const createdSession = await SessionRecord.create({
     sessionId,
     userId: userObjectId,
     sessionVersion: version,
@@ -113,6 +172,14 @@ export async function createSessionRecord(input: CreateSessionInput) {
     revokedReason: null,
     lastVerifiedAt: new Date(),
   });
+
+  await recordLoginActivity({
+    userId: userObjectId,
+    sessionId,
+    deviceId: normalizedDeviceId,
+  });
+
+  return createdSession;
 }
 
 export interface ValidateSessionInput {
@@ -299,6 +366,16 @@ export async function revokeSingleSession(params: {
   );
 
   const revokedSessions = result.modifiedCount ?? 0;
+  if (revokedSessions > 0) {
+    try {
+      await LoginActivity.updateMany(
+        { userId: new mongoose.Types.ObjectId(userId), sessionId: sessionId.trim(), isActive: true },
+        { $set: { isActive: false, logoutTime: new Date() } }
+      );
+    } catch (error) {
+      console.warn("Failed to update login activity on sign-out:", error);
+    }
+  }
   return { revoked: revokedSessions > 0, revokedSessions };
 }
 
@@ -425,6 +502,10 @@ export async function revokeDeviceSession(params: {
     ),
     UserDevice.findOneAndDelete({ deviceId, userId }),
     Device.deactivateDevice(userId, deviceId),
+    LoginActivity.updateMany(
+      { userId: userObjectId, deviceId, isActive: true },
+      { $set: { isActive: false, logoutTime: now } }
+    ),
   ]);
 
   const revokedSessions = sessionResult.modifiedCount ?? 0;

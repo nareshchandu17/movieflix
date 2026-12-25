@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useSession, signOut } from "next-auth/react";
 import { getCsrfHeaders } from "@/lib/csrf-client";
+import { getDeviceId } from "@/lib/device-identity";
 import { useRouter } from "next/navigation";
 import { 
   Loader2,
@@ -13,24 +14,15 @@ import {
   Activity,
   LogOut,
   Calendar,
-  Gift,
-  ShoppingBag,
   Shield,
   Star as StarIcon,
   Users,
-  HelpCircle,
-  MessageSquare,
-  FileText,
-  Lock as PrivacyIcon,
   ChevronRight,
   Check,
   X,
-  Video,
-  Monitor as ResolutionIcon,
   Monitor,
   Eye,
   EyeOff,
-  AlertCircle
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useProfileContext } from "@/features/profile/components/ProfileContext";
@@ -69,6 +61,30 @@ interface Subscription {
   status: string;
   currentPeriodEnd: string;
   billingCycle: string;
+  cancelAtPeriodEnd?: boolean;
+}
+
+interface AccountDevice {
+  _id: string;
+  deviceId: string;
+  deviceName: string;
+  deviceType: string;
+  isOnline: boolean;
+  isCurrentDevice: boolean;
+  lastActiveAt: string;
+  isActive: boolean;
+}
+
+interface LoginActivityEntry {
+  _id: string;
+  location: string;
+  platform: string;
+  browser: string;
+  deviceType: string;
+  ipAddress: string;
+  isActive: boolean;
+  loginTime: string;
+  logoutTime?: string;
 }
 
 const AccountPage = () => {
@@ -79,15 +95,20 @@ const AccountPage = () => {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [loading, setLoading] = useState(true);
   const [securityData, setSecurityData] = useState<{
-    devices: unknown[];
-    loginActivity: unknown[];
-    stats: any;
+    devices: AccountDevice[];
+    loginActivity: LoginActivityEntry[];
+    stats: {
+      totalDevices: number;
+      activeDevices: number;
+      lastActivity: string | null;
+    };
   } | null>(null);
   const [securityLoading, setSecurityLoading] = useState(false);
   
   // Modal states
-  const [modalType, setModalType] = useState<string | null>(null);
-  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
+  const [modalType, setModalType] = useState<
+    "change_email" | "change_phone" | "manage_devices" | "recent_activity" | null
+  >(null);
   
   // Form states
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -95,12 +116,7 @@ const AccountPage = () => {
   const [formData, setFormData] = useState({
     email: "",
     currentPassword: "",
-    newPassword: "",
-    confirmPassword: "",
-    phone: "",
-    cardNumber: "",
-    expiry: "",
-    cvv: ""
+    phone: ""
   });
 
   useEffect(() => {
@@ -135,42 +151,31 @@ const AccountPage = () => {
     }
   };
 
-  const handleAction = async (type: string) => {
+  const handleAction = async (type: "email" | "phone") => {
     setIsSubmitting(true);
     try {
-      let res;
-      if (type === 'email') {
-        res = await fetch('/api/account/email', {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            ...getCsrfHeaders()
-          },
-          body: JSON.stringify({ currentPassword: formData.currentPassword, newEmail: formData.email })
+      let res: Response;
+      if (type === "email") {
+        res = await fetch("/api/account/email", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
+          body: JSON.stringify({ currentPassword: formData.currentPassword, newEmail: formData.email }),
         });
-      } else if (type === 'phone') {
-        res = await fetch('/api/account/settings', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', ...getCsrfHeaders() },
-          body: JSON.stringify({ 'profile.phone': formData.phone })
+      } else {
+        res = await fetch("/api/account/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
+          body: JSON.stringify({ "profile.phone": formData.phone }),
         });
-      } else if (type === 'payment') {
-        // Mock success for payment
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        toast.success("Payment method updated (Mock)");
-        setModalType(null);
-        setIsSubmitting(false);
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        toast.error(data.error || "Update failed");
         return;
       }
-
-      const data = await res?.json();
-      if (data.success) {
-        toast.success(data.message || "Updated successfully");
-        setModalType(null);
-        fetchAccountData();
-      } else {
-        toast.error(data.error || "Update failed");
-      }
+      toast.success(data.message || "Updated successfully");
+      setModalType(null);
+      await fetchAccountData();
     } catch (error) {
       toast.error("An error occurred");
     } finally {
@@ -181,7 +186,9 @@ const AccountPage = () => {
   const fetchSecurityData = async () => {
     try {
       setSecurityLoading(true);
-      const res = await fetch('/api/account/devices');
+      const res = await fetch('/api/account/devices', {
+        headers: { "x-device-id": getDeviceId() },
+      });
       if (res.ok) {
         const data = await res.json();
         setSecurityData(data.data);
@@ -200,6 +207,7 @@ const AccountPage = () => {
         method: 'DELETE',
         headers: {
           'Content-Type': 'application/json',
+          'x-device-id': getDeviceId(),
           ...getCsrfHeaders()
         },
         body: JSON.stringify({ deviceId })
@@ -243,11 +251,6 @@ const AccountPage = () => {
     }
   };
 
-  const handleProfileModal = (action: string, profileId: string) => {
-    setSelectedProfileId(profileId);
-    setModalType(action);
-  };
-
   if (loading || status === 'loading') {
     return (
       <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center">
@@ -258,8 +261,13 @@ const AccountPage = () => {
 
   if (!settings) return null;
 
-  const currentPlan = getPlanById(subscription?.planId as any || "premium");
-  const activeProfileInModal = profiles.find(p => p.profileId === selectedProfileId);
+  const currentPlan = subscription?.planId ? getPlanById(subscription.planId as any) : null;
+  const memberSince = settings.userId?.memberSince || settings.userId?.createdAt;
+  const memberSinceDate = memberSince ? new Date(memberSince) : null;
+  const memberSinceLabel =
+    memberSinceDate && !Number.isNaN(memberSinceDate.getTime())
+      ? `Member since ${memberSinceDate.toLocaleDateString(undefined, { month: "long", year: "numeric" })}`
+      : "MovieFlix member";
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-[#e6e6e6] font-['DM_Sans'] pt-[100px] pb-[100px]">
@@ -271,7 +279,7 @@ const AccountPage = () => {
             <h1 className="text-[42px] font-black text-white tracking-tight">Account</h1>
             <div className="flex items-center gap-2 px-3 py-1 bg-[#1a1a1a] rounded-full border border-[#222]">
               <Calendar className="w-4 h-4 text-red-600" />
-              <span className="text-[12px] text-[#808080] font-bold uppercase tracking-widest">Member since April 2024</span>
+              <span className="text-[12px] text-[#808080] font-bold uppercase tracking-widest">{memberSinceLabel}</span>
             </div>
           </div>
         </div>
@@ -305,26 +313,18 @@ const AccountPage = () => {
                 />
                 <MembershipRow 
                   icon={CreditCard} 
-                  label="Payment method" 
-                  value="•••• •••• •••• 4242" 
-                  actionLabel="Manage payment info" 
-                  onClick={() => setModalType("change_payment")} 
+                  label="Payment method"
+                  value={subscription ? "Payments handled securely by Razorpay" : "No active subscription"}
+                  actionLabel={subscription ? "Manage subscription" : "View plans"}
+                  onClick={() => router.push(subscription ? "/account/subscription" : "/pricing")} 
                 />
                 
                 <div className="flex flex-wrap items-center gap-y-4 justify-between pt-6 mt-4 border-t border-[#222]">
                    <div className="flex flex-wrap items-center gap-8">
                       <div className="flex items-center gap-2 text-[13px] text-[#808080]">
                          <Calendar className="w-4 h-4" />
-                         <span>Next billing date: {subscription?.currentPeriodEnd ? new Date(subscription.currentPeriodEnd).toLocaleDateString() : "Dec 15, 2024"}</span>
+                         <span>{subscription?.currentPeriodEnd ? `Next billing date: ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}` : "No active subscription"}</span>
                       </div>
-                      <button className="flex items-center gap-2 text-[13px] text-[#808080] hover:text-white transition-colors">
-                         <Gift className="w-4 h-4" />
-                         <span>Redeem gift card or promo code</span>
-                      </button>
-                      <button className="flex items-center gap-2 text-[13px] text-[#808080] hover:text-white transition-colors">
-                         <ShoppingBag className="w-4 h-4" />
-                         <span>Where to buy gift cards</span>
-                      </button>
                    </div>
                 </div>
               </div>
@@ -333,26 +333,37 @@ const AccountPage = () => {
                 <div className="absolute top-0 right-0 w-32 h-32 bg-red-600/5 blur-[80px] group-hover:bg-red-600/10 transition-colors" />
                 <div className="relative z-10">
                   <div className="text-[12px] font-black text-red-600 uppercase tracking-[3px] mb-2 font-mono">Membership</div>
-                  <div className="text-[32px] font-black text-white mb-6 tracking-tighter">{currentPlan.name}</div>
-                  
-                  <button className="w-full py-3 border-2 border-red-600/40 text-white font-bold rounded-lg hover:bg-red-600/10 hover:border-red-600 transition-all mb-8 text-[14px]">
-                    Cancel Membership
-                  </button>
-
-                  <ul className="space-y-4">
-                    {[
-                      `${currentPlan.features.resolution} (${currentPlan.id === 'premium' ? '4K' : 'HD'})`,
-                      `Watch on ${currentPlan.features.simultaneousStreams} devices`,
-                      `Download on ${currentPlan.features.downloadDevices} devices`,
-                      currentPlan.features.dolbyAtmos ? "Dolby Atmos" : "Standard Audio",
-                      currentPlan.features.adFree ? "No ads" : "With Ads"
-                    ].map((feature, i) => (
-                      <li key={i} className="flex items-center gap-3 text-[14px] text-[#808080] font-medium">
-                        <Check className="w-5 h-5 text-red-600 shrink-0" />
-                        <span>{feature}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="text-[32px] font-black text-white mb-6 tracking-tighter">
+                    {currentPlan?.name || "Free Plan"}
+                  </div>
+                  {currentPlan ? (
+                    <>
+                      <button type="button" onClick={() => router.push("/account/subscription")} className="w-full py-3 border-2 border-red-600/40 text-white font-bold rounded-lg hover:bg-red-600/10 hover:border-red-600 transition-all mb-8 text-[14px]">
+                        Cancel Membership
+                      </button>
+                      <ul className="space-y-4">
+                        {[
+                          `${currentPlan.features.resolution} (${currentPlan.id === "premium" ? "4K" : "HD"})`,
+                          `Watch on ${currentPlan.features.simultaneousStreams} devices`,
+                          `Download on ${currentPlan.features.downloadDevices} devices`,
+                          currentPlan.features.dolbyAtmos ? "Dolby Atmos" : "Standard Audio",
+                          currentPlan.features.adFree ? "No ads" : "With Ads",
+                        ].map((feature, i) => (
+                          <li key={i} className="flex items-center gap-3 text-[14px] text-[#808080] font-medium">
+                            <Check className="w-5 h-5 text-red-600 shrink-0" />
+                            <span>{feature}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <>
+                      <p className="mb-6 text-sm text-[#808080]">No active subscription. Choose a plan to unlock more features.</p>
+                      <button type="button" onClick={() => router.push("/pricing")} className="w-full py-3 bg-red-600 text-white font-bold rounded-lg hover:bg-red-700 transition-all mb-8 text-[14px]">
+                        Upgrade Plan
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -369,13 +380,13 @@ const AccountPage = () => {
                     name={plan.name}
                     resolution={plan.features.resolution}
                     devices={plan.features.simultaneousStreams}
-                    isActive={(subscription?.planId || "premium") === plan.id}
-                    onClick={() => toast.info(`Switching to ${plan.name} coming soon`)}
+                    isActive={subscription?.planId === plan.id}
+                    onClick={() => router.push("/pricing")}
                   />
                 ))}
               </div>
               <div className="md:w-[320px]">
-                 <div className="h-full bg-[#1a1a1a] p-5 rounded-xl border border-[#333] flex items-center justify-between group cursor-pointer hover:border-red-600/50 transition-all">
+                 <button type="button" onClick={() => router.push("/pricing")} className="h-full w-full bg-[#1a1a1a] p-5 rounded-xl border border-[#333] flex items-center justify-between group hover:border-red-600/50 transition-all text-left">
                     <div className="flex items-center gap-4">
                        <div className="w-12 h-12 rounded-lg bg-[#222] flex items-center justify-center text-red-600">
                           <StarIcon className="w-6 h-6" />
@@ -386,7 +397,7 @@ const AccountPage = () => {
                        </div>
                     </div>
                     <ChevronRight className="w-5 h-5 text-[#808080] group-hover:text-white transition-colors" />
-                 </div>
+                 </button>
               </div>
             </div>
           </AccountCard>
@@ -433,36 +444,12 @@ const AccountPage = () => {
                     profile={profile}
                     avatar={AVATAR_MAP[profile.avatarId] || AVATAR_MAP['1']}
                     isCurrent={activeProfile?.profileId === profile.profileId}
-                    onAction={(action) => handleProfileModal(action, profile.profileId)}
                   />
                 ))}
                 <AddProfileCard onClick={() => router.push("/profiles/create")} />
              </div>
           </AccountCard>
 
-          {/* FOOTER */}
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-8 pt-12 border-t border-[#222]">
-            <button className="flex items-center gap-3 text-[#808080] hover:text-white transition-colors group">
-               <HelpCircle className="w-5 h-5 group-hover:text-red-600" />
-               <span className="text-[14px] font-bold">Help Center</span>
-            </button>
-            <button className="flex items-center gap-3 text-[#808080] hover:text-white transition-colors group">
-               <MessageSquare className="w-5 h-5 group-hover:text-red-600" />
-               <span className="text-[14px] font-bold">Contact Support</span>
-            </button>
-            <button className="flex items-center gap-3 text-[#808080] hover:text-white transition-colors group">
-               <FileText className="w-5 h-5 group-hover:text-red-600" />
-               <span className="text-[14px] font-bold capitalize">Personal info</span>
-            </button>
-            <button className="flex items-center gap-3 text-[#808080] hover:text-white transition-colors group">
-               <PrivacyIcon className="w-5 h-5 group-hover:text-red-600" />
-               <span className="text-[14px] font-bold">Privacy Policy</span>
-            </button>
-            <button className="flex items-center gap-3 text-[#808080] hover:text-white transition-colors group">
-               <FileText className="w-5 h-5 group-hover:text-red-600" />
-               <span className="text-[14px] font-bold">Terms of Use</span>
-            </button>
-          </div>
 
         </div>
       </div>
@@ -493,7 +480,10 @@ const AccountPage = () => {
                 <button onClick={() => setModalType(null)} className="p-2 hover:bg-[#222] rounded-full transition-colors text-[#808080] hover:text-white">
                   <X className="w-5 h-5" />
                 </button>
-                          {modalType === 'change_email' && (
+              </div>
+
+              <div className="p-6 max-h-[70vh] overflow-y-auto">
+                {modalType === 'change_email' && (
                   <div className="space-y-6">
                     <div className="space-y-4">
                        <div className="space-y-1.5">
@@ -526,52 +516,11 @@ const AccountPage = () => {
                        </div>
                     </div>
                     <button 
-                      onClick={() => handleAction('email')}
+                      onClick={() => handleAction("email")}
                       disabled={isSubmitting}
                       className="w-full py-3 bg-red-600 text-white font-bold rounded-lg hover:bg-red-700 transition-colors flex items-center justify-center gap-2"
                     >
                       {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save Email"}
-                    </button>
-                  </div>
-                )}
-
-                {modalType === 'change_password' && (
-                  <div className="space-y-6">
-                    <div className="space-y-4">
-                       <div className="space-y-1.5">
-                          <label className="text-[12px] font-bold text-[#808080] uppercase tracking-wider">Current Password</label>
-                          <input 
-                            type="password" 
-                            value={formData.currentPassword}
-                            onChange={(e) => setFormData({...formData, currentPassword: e.target.value})}
-                            className="w-full bg-[#0a0a0a] border border-[#333] rounded-lg px-4 py-3 text-white focus:border-red-600 outline-none transition-all"
-                          />
-                       </div>
-                       <div className="space-y-1.5">
-                          <label className="text-[12px] font-bold text-[#808080] uppercase tracking-wider">New Password</label>
-                          <input 
-                            type="password" 
-                            value={formData.newPassword}
-                            onChange={(e) => setFormData({...formData, newPassword: e.target.value})}
-                            className="w-full bg-[#0a0a0a] border border-[#333] rounded-lg px-4 py-3 text-white focus:border-red-600 outline-none transition-all"
-                          />
-                       </div>
-                       <div className="space-y-1.5">
-                          <label className="text-[12px] font-bold text-[#808080] uppercase tracking-wider">Confirm New Password</label>
-                          <input 
-                            type="password" 
-                            value={formData.confirmPassword}
-                            onChange={(e) => setFormData({...formData, confirmPassword: e.target.value})}
-                            className="w-full bg-[#0a0a0a] border border-[#333] rounded-lg px-4 py-3 text-white focus:border-red-600 outline-none transition-all"
-                          />
-                       </div>
-                    </div>
-                    <button 
-                      onClick={() => handleAction('password')}
-                      disabled={isSubmitting}
-                      className="w-full py-3 bg-red-600 text-white font-bold rounded-lg hover:bg-red-700 transition-colors flex items-center justify-center gap-2"
-                    >
-                      {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Update Password"}
                     </button>
                   </div>
                 )}
@@ -594,58 +543,11 @@ const AccountPage = () => {
                        </div>
                     </div>
                     <button 
-                      onClick={() => handleAction('phone')}
+                      onClick={() => handleAction("phone")}
                       disabled={isSubmitting}
                       className="w-full py-3 bg-red-600 text-white font-bold rounded-lg hover:bg-red-700 transition-colors flex items-center justify-center gap-2"
                     >
                       {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save Phone Number"}
-                    </button>
-                  </div>
-                )}
-
-                {modalType === 'change_payment' && (
-                  <div className="space-y-6">
-                    <div className="p-6 bg-gradient-to-br from-[#222] to-[#111] rounded-xl border border-[#333] relative overflow-hidden">
-                       <div className="absolute top-4 right-4 text-white/20 font-black italic text-2xl">VISA</div>
-                       <div className="space-y-6 relative z-10">
-                          <div className="space-y-1">
-                             <label className="text-[10px] text-[#808080] uppercase tracking-widest">Card Number</label>
-                             <input 
-                               type="text"
-                               placeholder="0000 0000 0000 0000"
-                               className="w-full bg-transparent border-b border-white/10 py-1 text-white font-mono tracking-widest outline-none focus:border-red-600"
-                             />
-                          </div>
-                          <div className="flex gap-8">
-                             <div className="space-y-1">
-                                <label className="text-[10px] text-[#808080] uppercase tracking-widest">Expiry</label>
-                                <input 
-                                  type="text"
-                                  placeholder="MM/YY"
-                                  className="w-20 bg-transparent border-b border-white/10 py-1 text-white font-mono outline-none focus:border-red-600"
-                                />
-                             </div>
-                             <div className="space-y-1">
-                                <label className="text-[10px] text-[#808080] uppercase tracking-widest">CVV</label>
-                                <input 
-                                  type="password"
-                                  placeholder="***"
-                                  className="w-12 bg-transparent border-b border-white/10 py-1 text-white font-mono outline-none focus:border-red-600"
-                                />
-                             </div>
-                          </div>
-                       </div>
-                    </div>
-                    <div className="flex items-start gap-3 p-4 bg-[#1a1a1a] rounded-lg border border-[#222]">
-                       <Shield className="w-5 h-5 text-green-500 shrink-0" />
-                       <div className="text-[12px] text-[#808080]">Your payment information is encrypted and securely stored.</div>
-                    </div>
-                    <button 
-                      onClick={() => handleAction('payment')}
-                      disabled={isSubmitting}
-                      className="w-full py-3 bg-red-600 text-white font-bold rounded-lg hover:bg-red-700 transition-colors flex items-center justify-center gap-2"
-                    >
-                      {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Update Payment Method"}
                     </button>
                   </div>
                 )}
@@ -655,10 +557,10 @@ const AccountPage = () => {
                     <div className="flex items-center justify-between p-4 bg-[#1a1a1a] rounded-xl border border-[#333]">
                       <div>
                         <div className="text-[14px] font-bold text-white">Device Status</div>
-                        <div className="text-[12px] text-[#808080]">{securityData?.stats?.activeDevices || 0} of {securityData?.stats?.deviceLimit || 5} slots used</div>
+                        <div className="text-[12px] text-[#808080]">{securityData?.stats?.activeDevices || 0} active of {securityData?.stats?.totalDevices || 0} registered devices</div>
                       </div>
                       <div className="text-[12px] font-bold text-red-600 bg-red-600/10 px-3 py-1 rounded-full uppercase tracking-wider">
-                        {securityData?.stats?.downloadSlots || "0 / 0"} Downloads
+                        {securityData?.stats?.totalDevices || 0} Devices
                       </div>
                     </div>
 
@@ -666,26 +568,27 @@ const AccountPage = () => {
                       {securityLoading ? (
                         <div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-red-600" /></div>
                       ) : securityData?.devices?.length ? securityData.devices.map((device: any) => (
-                        <div key={device._id} className="p-4 rounded-xl border border-[#222] bg-[#0d0d0d] hover:border-[#333] transition-all flex items-center justify-between group">
+                        <div key={device.deviceId} className="p-4 rounded-xl border border-[#222] bg-[#0d0d0d] hover:border-[#333] transition-all flex items-center justify-between group">
                           <div className="flex items-center gap-4">
                             <div className={`p-3 rounded-lg ${device.isActive ? 'bg-red-600/10 text-red-600' : 'bg-[#222] text-[#555]'}`}>
                               <Monitor className="w-5 h-5" />
                             </div>
                             <div>
                               <div className="flex items-center gap-2">
-                                <span className="font-bold text-[15px]">{device.name}</span>
-                                {device.isCurrent && <span className="text-[10px] bg-white/10 text-[#808080] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">Current</span>}
+                                <span className="font-bold text-[15px]">{device.deviceName}</span>
+                                {device.isCurrentDevice && <span className="text-[10px] bg-white/10 text-[#808080] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">Current</span>}
                               </div>
                               <div className="text-[12px] text-[#808080] flex items-center gap-3">
-                                <span>{device.platform} • {device.browser}</span>
-                                <span>{device.lastActive ? new Date(device.lastActive).toLocaleDateString() : 'Active now'}</span>
+                                <span className="capitalize">{device.deviceType}</span>
+                                <span>{device.isOnline ? "Online" : "Offline"}</span>
+                                <span>{device.lastActiveAt ? new Date(device.lastActiveAt).toLocaleString() : "Last active time unavailable"}</span>
                               </div>
                             </div>
                           </div>
-                          {!device.isCurrent && (
+                          {!device.isCurrentDevice && (
                             <button 
                               disabled={isSubmitting}
-                              onClick={() => handleRemoveDevice(device._id)}
+                              onClick={() => handleRemoveDevice(device.deviceId)}
                               className="p-2 text-[#555] hover:text-red-600 hover:bg-red-600/10 rounded-lg transition-all opacity-0 group-hover:opacity-100"
                             >
                               <LogOut className="w-5 h-5" />
@@ -716,7 +619,7 @@ const AccountPage = () => {
                           <div className="flex items-center justify-between text-[12px] text-[#808080]">
                             <div className="flex items-center gap-2">
                               <Smartphone className="w-3.5 h-3.5" />
-                              <span>{activity.platform} • {activity.browser}</span>
+                              <span>{activity.platform} • {activity.browser} • {activity.deviceType}</span>
                             </div>
                             <div className="flex items-center gap-2">
                               <Shield className="w-3.5 h-3.5" />
