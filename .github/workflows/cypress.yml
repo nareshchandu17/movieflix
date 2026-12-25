@@ -32,12 +32,12 @@ jobs:
       - name: Cypress run
         uses: cypress-io/github-action@v6
         with:
+          install: false
           build: npm run build
-          start: npx next start -H 127.0.0.1 -p 3000
+          start: NODE_ENV=production npx next start -H 127.0.0.1 -p 3000
           wait-on: 'http-get://127.0.0.1:3000'
           wait-on-timeout: 120
         env:
-          NODE_ENV: production
           MONGODB_URI: mongodb://localhost:27017/movieflix-test
           CSRF_SECRET: test-secret-only-for-ci
           NEXTAUTH_SECRET: test-secret-only-for-ci
