@@ -135,8 +135,14 @@ export function OfficialViewingScreen({ contentData, providers }: OfficialViewin
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.3 }}
-            className="w-full py-4 bg-white/10 hover:bg-white/20 border border-white/5 rounded-lg flex items-center justify-center gap-2 transition-colors group"
-            onClick={() => window.open(contentData.videoUrl, '_blank')}
+            className="w-full py-4 bg-white/10 hover:bg-white/20 border border-white/5 rounded-lg flex items-center justify-center gap-2 transition-colors group disabled:opacity-40 disabled:cursor-not-allowed"
+            disabled={!contentData?.videoUrl}
+            onClick={() => {
+              const url = contentData?.videoUrl;
+              if (typeof url === 'string' && (url.startsWith('https://') || url.startsWith('http://'))) {
+                window.open(url, '_blank', 'noopener,noreferrer');
+              }
+            }}
           >
             <Play className="w-4 h-4 fill-white text-white group-hover:scale-110 transition-transform" />
             <span className="font-semibold text-sm">Watch Trailer</span>
@@ -248,13 +254,23 @@ export function OfficialViewingScreen({ contentData, providers }: OfficialViewin
             className="flex flex-wrap items-center gap-4 mt-6"
           >
             <button 
-              className="flex items-center gap-2 px-6 py-3 bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg text-sm font-semibold transition-colors"
-              onClick={() => window.open(contentData.videoUrl, '_blank')}
+              className="flex items-center gap-2 px-6 py-3 bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg text-sm font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              disabled={!contentData?.videoUrl}
+              onClick={() => {
+                const url = contentData?.videoUrl;
+                if (typeof url === 'string' && (url.startsWith('https://') || url.startsWith('http://'))) {
+                  window.open(url, '_blank', 'noopener,noreferrer');
+                }
+              }}
             >
               <Play className="w-4 h-4 fill-white" /> Watch Trailer
             </button>
-            <button className="flex items-center gap-2 px-6 py-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-sm font-semibold transition-colors">
-              <Plus className="w-4 h-4" /> Add to Watchlist
+            <button
+              type="button"
+              onClick={() => router.push('/my-list')}
+              className="flex items-center gap-2 px-6 py-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-sm font-semibold transition-colors"
+            >
+              <Plus className="w-4 h-4" /> Go to Watchlist
             </button>
             <button 
               onClick={() => router.back()}

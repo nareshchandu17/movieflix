@@ -320,7 +320,9 @@ export default function DownloadsPage() {
 
   const resumeAll = async () => {
     const targets = downloads.filter((d) => d.status === "PAUSED" || d.status === "FAILED");
-    await Promise.all(targets.map((d) => control(d.id, "resume")));
+    await Promise.all(
+      targets.map((d) => control(d.id, d.status === "FAILED" ? "retry" : "resume"))
+    );
   };
 
   const smartCleanup = async () => {
@@ -350,7 +352,12 @@ export default function DownloadsPage() {
           title: rec.title || rec.name || "Untitled",
           subtitle: isSeries ? "Series" : "Movie",
           posterUrl: rec.posterUrl || (rec.poster_path ? `https://image.tmdb.org/t/p/w500${rec.poster_path}` : ""),
-          year: rec.year || (rec.release_date || rec.first_air_date || "").slice(0, 4) ? parseInt((rec.release_date || rec.first_air_date || "").slice(0, 4), 10) : undefined,
+          year:
+            typeof rec.year === "number" && Number.isFinite(rec.year)
+              ? rec.year
+              : (rec.release_date || rec.first_air_date)
+                ? parseInt((rec.release_date || rec.first_air_date || "").slice(0, 4), 10) || undefined
+                : undefined,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -539,7 +546,7 @@ export default function DownloadsPage() {
                   {isOnline ? "Online" : "Offline"}
                 </div>
                 {totalSpeed > 0 && (
-                  <div className="flex items-center gap-2 ml-auto">
+                  <div className="flex items-center gap-2">
                     <Wifi className="w-3 h-3 text-green-400" />
                     <span className="text-sm text-green-400 font-medium">{formatSpeed(totalSpeed)}</span>
                   </div>

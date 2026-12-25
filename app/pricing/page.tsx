@@ -160,7 +160,7 @@ function PaymentOverlay({ state, error, planName, onRetry, onDismiss }: {
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.9, opacity: 0 }}
-            className="bg-zinc-900 border border-zinc-700/50 rounded-2xl p-8 max-sm w-full mx-4 text-center shadow-2xl"
+            className="bg-zinc-900 border border-zinc-700/50 rounded-2xl p-8 max-w-sm w-full mx-4 text-center shadow-2xl"
           >
             {(state === "creating" || state === "verifying") && (
               <>
@@ -270,16 +270,18 @@ export default function PricingPage() {
     await initiatePayment(planId, billing);
   };
 
-  // After auth modal closes, check if user is now signed in and process pending plan
+  // After auth modal closes, rely on reactive session state to start pending checkout
   const handleAuthModalClose = () => {
     setIsAuthModalOpen(false);
-    // If user signed in while modal was open, process the pending plan
-    if (session && pendingPlanId) {
+  };
+
+  useEffect(() => {
+    if (!isAuthModalOpen && session && pendingPlanId) {
       setSelectedPlan(pendingPlanId);
       initiatePayment(pendingPlanId, billing);
       setPendingPlanId(null);
     }
-  };
+  }, [isAuthModalOpen, session, pendingPlanId, billing, initiatePayment]);
 
   const selectedPlanData = selectedPlan ? PLANS.find((p) => p.id === selectedPlan) : null;
 
@@ -357,7 +359,7 @@ export default function PricingPage() {
                   <span className="relative capitalize">{cycle}</span>
                   {cycle === "annually" && (
                     <span className="relative ml-2 text-xs bg-amber-500/20 text-amber-400 border border-amber-500/30 px-1.5 py-0.5 rounded-full">
-                      Save 20%
+                      Save ~17%
                     </span>
                   )}
                 </button>

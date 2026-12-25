@@ -21,9 +21,6 @@ async function getSeasonDetails(seriesId: string, seasonId: string) {
     }
 
     const data = await api.getSeasonDetails(numericSeriesId, numericSeasonId);
-    console.log(
-      `[SeasonInfo] Successfully received data for series ${numericSeriesId}, season ${numericSeasonId}`
-    );
     return { data, id: seriesId, error: null };
   } catch (error) {
     console.error("[SeasonInfo] Season fetch error:", error);

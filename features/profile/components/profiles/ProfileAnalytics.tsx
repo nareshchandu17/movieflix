@@ -52,6 +52,10 @@ export default function ProfileAnalytics({ profile, onClose }: ProfileAnalyticsP
     try {
       setLoading(true);
       const response = await fetch(`/api/profiles/analytics/${profile.profileId}`);
+      if (!response.ok) {
+        setAnalytics(null);
+        return;
+      }
       const data = await response.json();
       
       if (data.success) {
@@ -110,9 +114,16 @@ export default function ProfileAnalytics({ profile, onClose }: ProfileAnalyticsP
 
   if (!analytics) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm">
-        <div className="bg-gray-900 rounded-2xl p-8 max-w-md w-full mx-4">
-          <p className="text-white text-lg text-center">No analytics data available</p>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div className="bg-gray-900 rounded-2xl p-8 max-w-md w-full mx-4 text-center space-y-4">
+          <p className="text-white text-lg">No analytics data available</p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-medium transition-colors"
+          >
+            Close
+          </button>
         </div>
       </div>
     );

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { X, Upload, Video, Loader2 } from 'lucide-react';
 import { Button } from '@/features/shared/components/ui/button';
 import { Input } from '@/features/shared/components/ui/input';
@@ -24,6 +24,14 @@ export function UploadModal({ isOpen, onClose, onSuccess, defaultMovieId }: Uplo
   const [isUploading, setIsUploading] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
+  useEffect(() => {
+    return () => {
+      if (preview) {
+        URL.revokeObjectURL(preview);
+      }
+    };
+  }, [preview]);
+
   if (!isOpen) return null;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -36,6 +44,9 @@ export function UploadModal({ isOpen, onClose, onSuccess, defaultMovieId }: Uplo
       return;
     }
 
+    if (preview) {
+      URL.revokeObjectURL(preview);
+    }
     setFile(selected);
     const url = URL.createObjectURL(selected);
     setPreview(url);
@@ -65,13 +76,18 @@ export function UploadModal({ isOpen, onClose, onSuccess, defaultMovieId }: Uplo
         body: formData,
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
         throw new Error(data.error || data.message || 'Upload failed');
       }
 
-      toast.success("Reaction posted to feed!");
+      const isPending = data?.reaction?.status === "pending";
+      toast.success(
+        isPending
+          ? "Reaction submitted for review!"
+          : "Reaction posted to feed!"
+      );
 
       const result = {
         ...data.reaction,
@@ -123,7 +139,11 @@ export function UploadModal({ isOpen, onClose, onSuccess, defaultMovieId }: Uplo
                 controls 
               />
               <button 
-                onClick={() => { setFile(null); setPreview(null); }}
+                onClick={() => {
+                  if (preview) URL.revokeObjectURL(preview);
+                  setFile(null);
+                  setPreview(null);
+                }}
                 className="absolute top-2 right-2 bg-black/60 p-1 rounded-full hover:bg-black"
               >
                 <X className="w-4 h-4 text-white" />
@@ -170,7 +190,7 @@ export function UploadModal({ isOpen, onClose, onSuccess, defaultMovieId }: Uplo
             ) : (
               <>
                 <Upload className="w-4 h-4 mr-2" />
-                Share Reaction
+                Submit for Review
               </>
             )}
           </Button>

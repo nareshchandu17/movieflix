@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import { Youtube, Instagram, Twitter, Linkedin, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { motion } from 'motion/react';
 
 const Footer = () => {
@@ -9,36 +9,28 @@ const Footer = () => {
 
   const footerLinks = {
     browse: [
+      { name: 'Home', href: '/home' },
       { name: 'Movies', href: '/movie' },
       { name: 'Series', href: '/series' },
-      { name: 'Trending', href: '/trending' },
-      { name: 'New Releases', href: '/discover' },
-      { name: 'Top Rated', href: '/top-rated' },
-      { name: 'Coming Soon', href: '/upcoming' },
+      { name: 'New & Popular', href: '/new-popular' },
+      { name: 'Top Web Series', href: '/top-web-series' },
+      { name: 'Search', href: '/search' },
     ],
     genres: [
-      { name: 'Action', href: '/discover?genre=28' },
-      { name: 'Drama', href: '/discover?genre=18' },
-      { name: 'Crime & Mystery', href: '/discover?genre=80' },
-      { name: 'Horror', href: '/discover?genre=27' },
-      { name: 'Anime', href: '/discover?genre=16' },
-      { name: 'Documentaries', href: '/discover?genre=99' },
+      { name: 'Action Movies', href: '/action-movies' },
+      { name: 'Comedy Movies', href: '/comedy-movies' },
+      { name: 'Telugu', href: '/telugu' },
+      { name: 'Scenes', href: '/scenes' },
+      { name: 'Fan Reactions', href: '/fan-reactions' },
+      { name: 'Watch Party', href: '/watch-party' },
     ],
     support: [
-      { name: 'Help Center', href: '/help' },
-      { name: 'Contact Us', href: '/contact' },
-      { name: 'FAQ', href: '/faq' },
+      { name: 'Account Settings', href: '/settings' },
+      { name: 'Pricing', href: '/pricing' },
       { name: 'Privacy Policy', href: '/privacy' },
       { name: 'Terms of Service', href: '/terms' },
     ],
   };
-
-  const socialIcons = [
-    { Icon: Youtube, href: '#', label: 'YouTube' },
-    { Icon: Instagram, href: '#', label: 'Instagram' },
-    { Icon: Twitter, href: '#', label: 'Twitter' },
-    { Icon: Linkedin, href: '#', label: 'LinkedIn' },
-  ];
 
   return (
     <footer id="movieflix-footer" className="relative w-full bg-black text-zinc-400 py-20 px-6 md:px-12 lg:px-24 overflow-hidden select-none">
@@ -57,19 +49,6 @@ const Footer = () => {
             <p className="text-sm leading-relaxed max-w-xs">
               Unlimited movies, series, and stories from around the world. Experience the future of cinema today.
             </p>
-            <div className="flex space-x-4">
-              {socialIcons.map(({ Icon, href, label }) => (
-                <motion.a
-                  key={label}
-                  href={href}
-                  whileHover={{ y: -4, color: '#ffffff' }}
-                  className="p-2 bg-zinc-900 rounded-full transition-colors hover:bg-zinc-800"
-                  aria-label={label}
-                >
-                  <Icon className="w-5 h-5" />
-                </motion.a>
-              ))}
-            </div>
           </div>
 
           {/* Column 2: Browse */}
@@ -129,11 +108,10 @@ const Footer = () => {
 
         {/* Bottom Bar */}
         <div className="mt-20 pt-8 border-t border-zinc-900 flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0 text-xs">
-          <p> {currentYear} MovieFlix. All rights reserved.</p>
+          <p>© {currentYear} MovieFlix. All rights reserved.</p>
           <div className="flex space-x-6">
-            <a href="#" className="hover:text-white transition-colors">Cookie Policy</a>
-            <a href="#" className="hover:text-white transition-colors">Ad Choices</a>
-            <a href="#" className="hover:text-white transition-colors">Accessibility</a>
+            <a href="/privacy" className="hover:text-white transition-colors">Privacy Policy</a>
+            <a href="/terms" className="hover:text-white transition-colors">Terms of Service</a>
           </div>
         </div>
       </div>

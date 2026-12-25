@@ -11,7 +11,9 @@ import {
   PlayCircle
 } from "lucide-react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { NotificationType } from "@/features/settings/types/notifications";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface NotificationItemProps {
   notification: {
@@ -36,13 +38,33 @@ const typeConfig: Record<string, { icon: any; color: string }> = {
 };
 
 export default function NotificationItem({ notification, onClick }: NotificationItemProps) {
+  const queryClient = useQueryClient();
   const config = typeConfig[notification.type] || { icon: Bell, color: "text-zinc-400" };
   const Icon = config.icon;
+
+  const handleClick = () => {
+    if (!notification.read) {
+      fetch(`/api/notifications/${notification._id}/read`, {
+        method: "PATCH",
+        headers: { ...getCsrfHeaders() },
+      })
+        .then((res) => {
+          if (res.ok) {
+            queryClient.invalidateQueries({ queryKey: ["notifications"] });
+            queryClient.invalidateQueries({ queryKey: ["notifications", "unread-count"] });
+          }
+        })
+        .catch((error) => {
+          console.error("Failed to mark notification as read:", error);
+        });
+    }
+    onClick?.();
+  };
 
   return (
     <Link
       href={notification.link}
-      onClick={onClick}
+      onClick={handleClick}
       className={`
         flex items-start gap-4 p-4 transition-all duration-300
         ${notification.read ? "opacity-60 grayscale-[0.5]" : "bg-white/5"}

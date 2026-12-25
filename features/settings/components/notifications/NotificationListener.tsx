@@ -70,13 +70,24 @@ export default function NotificationListener() {
           return;
         }
 
+        const instanceId = process.env.NEXT_PUBLIC_PUSHER_BEAMS_INSTANCE_ID;
+        if (!instanceId) {
+          return;
+        }
+
         const beamsClient = new (window as any).PusherPushNotifications.Client({
-          instanceId: '4f152dfe-ceda-4b30-b44f-57051121ba07',
+          instanceId,
         });
 
+        const interest = session?.user?.id ? `user-${session.user.id}` : null;
+
         beamsClient.start()
-          .then(() => beamsClient.addDeviceInterest('hello'))
-          .then(() => console.log('✅ Successfully registered and subscribed to Pusher Beams!'))
+          .then(() => (interest ? beamsClient.addDeviceInterest(interest) : undefined))
+          .then(() => {
+            if (interest) {
+              console.log('✅ Successfully registered and subscribed to Pusher Beams!');
+            }
+          })
           .catch((error: any) => {
             // Handle specific permission errors
             if (error.name === 'NotAllowedError' || error.message?.includes('permission denied')) {

@@ -183,15 +183,12 @@ export default async function WatchPage({
             </div>
           </div>
         );
-        
-        contentData = { 
-          title: `Content ${id}`, 
-          videoUrl: "", 
-          description: "Metadata currently unavailable due to network issues."
-        } as any;
-        resolvedType = (type === 'tv' || type === 'series') ? 'series' : 'movie';
       }
     }
+  }
+
+  if (!contentData) {
+    notFound();
   }
 
   // Enforcement check

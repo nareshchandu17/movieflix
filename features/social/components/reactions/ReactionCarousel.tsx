@@ -45,12 +45,11 @@ export function ReactionCarousel({ movieId }: ReactionCarouselProps) {
         }
         
         const data = await res.json();
-        if (data.success) {
-          setReactions(data.reactions || []);
-          setTotal(data.pagination?.total || 0);
-
+        if (Array.isArray(data)) {
+          setReactions(data);
+          setTotal(data.length);
         } else {
-          throw new Error(data.message || 'API returned error');
+          throw new Error(data?.message || 'API returned unexpected format');
         }
       } catch (err) {
         console.error("Fetch reactions error:", err);
@@ -149,13 +148,16 @@ export function ReactionCarousel({ movieId }: ReactionCarouselProps) {
             ))}
             
             {/* Call to action card at the end */}
-            <div className="snap-start flex-shrink-0 w-[240px] h-[400px] border-2 border-dashed border-white/10 rounded-2xl flex flex-col items-center justify-center p-8 text-center group bg-white/[0.02] hover:bg-white/[0.05] transition-all cursor-pointer">
+            <Link
+              href={`/movie/${movieId}/reactions`}
+              className="snap-start flex-shrink-0 w-[240px] h-[400px] border-2 border-dashed border-white/10 rounded-2xl flex flex-col items-center justify-center p-8 text-center group bg-white/[0.02] hover:bg-white/[0.05] transition-all cursor-pointer"
+            >
                 <div className="w-20 h-20 rounded-full bg-white/5 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
                     <PlayCircle className="w-10 h-10 text-white/40 group-hover:text-white transition-colors" />
                 </div>
                 <h4 className="text-white font-bold mb-2">Record Yours</h4>
                 <p className="text-white/40 text-sm">Join the conversation and show us how you feel!</p>
-            </div>
+            </Link>
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center py-20 px-4 bg-white/[0.02] border border-dashed border-white/10 rounded-3xl text-center">

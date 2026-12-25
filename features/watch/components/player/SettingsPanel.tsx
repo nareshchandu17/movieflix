@@ -47,29 +47,31 @@ export function SettingsPanel() {
 
         <div className="h-[1px] bg-white/10 my-2 mx-4" />
 
-        <h3 className="uppercase text-[11px] text-white/40 font-semibold px-4 py-2 tracking-widest">Quality</h3>
+        <h3 className="uppercase text-[11px] text-white/40 font-semibold px-4 py-2 tracking-widest">Quality (Source)</h3>
         {qualities.map(q => (
           <button
+            type="button"
+            disabled
             key={q}
-            onClick={() => setQuality(q)}
-            className="w-full text-left px-4 py-2 text-[14px] text-white/85 hover:bg-white/10 rounded flex items-center justify-between transition-colors"
+            className="w-full text-left px-4 py-2 text-[14px] text-white/35 rounded flex items-center justify-between cursor-not-allowed"
           >
-            {q === 'auto' ? 'Auto (1080p)' : q}
-            {quality === q && <Check className="w-4 h-4 text-white" />}
+            {q === 'auto' ? 'Auto' : q}
+            {quality === q && <Check className="w-4 h-4 text-white/40" />}
           </button>
         ))}
       </div>
 
       <div className="flex-1 p-2">
-        <h3 className="uppercase text-[11px] text-white/40 font-semibold px-4 py-2 tracking-widest">Audio</h3>
+        <h3 className="uppercase text-[11px] text-white/40 font-semibold px-4 py-2 tracking-widest">Audio (Source)</h3>
         {audioTracks.map(audio => (
           <button
+            type="button"
+            disabled
             key={audio}
-            onClick={() => setAudioTrack(audio)}
-            className="w-full text-left px-4 py-2 text-[14px] text-white/85 hover:bg-white/10 rounded flex items-center justify-between transition-colors"
+            className="w-full text-left px-4 py-2 text-[14px] text-white/35 rounded flex items-center justify-between cursor-not-allowed"
           >
             {audio}
-            {audioTrack === audio && <Check className="w-4 h-4 text-white" />}
+            {audioTrack === audio && <Check className="w-4 h-4 text-white/40" />}
           </button>
         ))}
 

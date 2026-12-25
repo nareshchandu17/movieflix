@@ -50,8 +50,7 @@ export function ReactionOverlay({ stream, isRecording = false, onStop = () => {}
       drag
       dragControls={dragControls}
       dragMomentum={false}
-      dragElastic={0} // Disable elasticity so it stays exactly where dropped
-      dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} // Technically constrained by parent overflow, but we let it wander safely
+      dragElastic={0.05}
       onClick={handleWrapperClick}
       className="absolute bottom-32 right-8 z-[100] w-[200px] h-[355px] bg-black/80 rounded-2xl overflow-hidden shadow-2xl border-[1.5px] border-white/20 backdrop-blur-md flex flex-col group cursor-grab active:cursor-grabbing"
       initial={{ opacity: 0, scale: 0.8, y: 20 }}

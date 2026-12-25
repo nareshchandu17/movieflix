@@ -19,7 +19,7 @@ const SubscriptionGuard: React.FC<SubscriptionGuardProps> = ({
   const router = useRouter();
   const [hasAccess, setHasAccess] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
-  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     checkAccess();
@@ -29,6 +29,10 @@ const SubscriptionGuard: React.FC<SubscriptionGuardProps> = ({
     try {
       setLoading(true);
       const response = await fetch('/api/access/check');
+      if (!response.ok) {
+        setHasAccess(false);
+        return;
+      }
       const data = await response.json();
       
       if (data.success) {
@@ -114,7 +118,7 @@ const SubscriptionGuard: React.FC<SubscriptionGuardProps> = ({
               Upgrade to Premium
             </Button>
             <Button
-              onClick={() => setShowUpgradeModal(false)}
+              onClick={() => setDismissed(true)}
               variant="outline"
               className="flex-1"
             >
@@ -128,14 +132,7 @@ const SubscriptionGuard: React.FC<SubscriptionGuardProps> = ({
 
   return (
     <>
-      {hasAccess === false ? (
-        <>
-          {fallback || <UpgradePrompt />}
-          {showUpgradeModal && <UpgradePrompt />}
-        </>
-      ) : (
-        <>{children}</>
-      )}
+      {fallback || (!dismissed ? <UpgradePrompt /> : null)}
     </>
   );
 };

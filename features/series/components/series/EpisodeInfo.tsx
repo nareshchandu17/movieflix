@@ -47,9 +47,6 @@ async function getEpisodeDetails(
       api.getDetails("tv", numericSeriesId),
     ]);
 
-    console.log(
-      `[EpisodeInfo] Successfully received data for series ${numericSeriesId}, season ${numericSeasonId}, episode ${numericEpisodeId}`
-    );
     return {
       data: episodeData,
       id: numericSeriesId,

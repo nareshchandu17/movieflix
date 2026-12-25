@@ -5,16 +5,13 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Clip } from "@/lib/scenes/types";
 import { 
   FiX, 
-  FiHeart, 
-  FiMessageCircle, 
   FiSend, 
-  FiBookmark, 
-  FiMoreVertical, 
   FiChevronUp, 
   FiChevronDown,
-  FiMusic
+  FiMusic,
+  FiEye
 } from "react-icons/fi";
-import { FaHeart } from "react-icons/fa";
+import { toast } from "sonner";
 
 interface PlayerModalProps {
   clips: Clip[];
@@ -24,31 +21,18 @@ interface PlayerModalProps {
 
 export default function PlayerModal({ clips, startIndex, onClose }: PlayerModalProps) {
   const [currentIndex, setCurrentIndex] = useState(startIndex);
-  const [isLiked, setIsLiked] = useState(false);
   const [direction, setDirection] = useState(0); // 1 for down, -1 for up
 
   useEffect(() => {
     setCurrentIndex(startIndex);
-    setIsLiked(false);
   }, [startIndex]);
 
   const activeClip = useMemo(() => clips[currentIndex] || null, [clips, currentIndex]);
-
-  // Derived mock stats
-  const stats = useMemo(() => {
-    if (!activeClip) return { likes: "0", comments: "0" };
-    const views = parseInt(activeClip.views.replace(/[^0-9]/g, "")) || 1000;
-    return {
-      likes: (views / 150).toFixed(1) + "K",
-      comments: Math.floor(views / 1200)
-    };
-  }, [activeClip]);
 
   const handleNext = useCallback(() => {
     if (currentIndex < clips.length - 1) {
       setDirection(1);
       setCurrentIndex(prev => prev + 1);
-      setIsLiked(false);
     }
   }, [currentIndex, clips.length]);
 
@@ -56,9 +40,19 @@ export default function PlayerModal({ clips, startIndex, onClose }: PlayerModalP
     if (currentIndex > 0) {
       setDirection(-1);
       setCurrentIndex(prev => prev - 1);
-      setIsLiked(false);
     }
   }, [currentIndex]);
+
+  const handleShare = async () => {
+    if (!activeClip) return;
+    const shareUrl = `https://www.youtube.com/watch?v=${activeClip.id}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      toast.success("Scene link copied!");
+    } catch {
+      toast.error("Failed to copy link");
+    }
+  };
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
@@ -143,7 +137,7 @@ export default function PlayerModal({ clips, startIndex, onClose }: PlayerModalP
                   <div className="flex items-center gap-3 pointer-events-auto">
                     <div className="w-10 h-10 rounded-full border-2 border-white overflow-hidden bg-zinc-800 shadow-lg">
                       <img 
-                        src={`https://ui-avatars.com/api/?name=${activeClip.channel}&background=random&color=fff`} 
+                        src={`https://ui-avatars.com/api/?name=${encodeURIComponent(activeClip.channel)}&background=random&color=fff`} 
                         alt={activeClip.channel}
                         className="w-full h-full object-cover"
                       />
@@ -151,9 +145,6 @@ export default function PlayerModal({ clips, startIndex, onClose }: PlayerModalP
                     <span className="text-white font-bold text-sm drop-shadow-md">
                       {activeClip.channel}
                     </span>
-                    <button className="px-3 py-1 bg-transparent border border-white text-white text-xs font-bold rounded-lg hover:bg-white/10 transition-colors">
-                      Follow
-                    </button>
                   </div>
 
                   <div className="text-white text-sm font-medium leading-snug drop-shadow-md">
@@ -178,43 +169,26 @@ export default function PlayerModal({ clips, startIndex, onClose }: PlayerModalP
 
                 {/* Interaction Sidebar (Right) */}
                 <div className="absolute bottom-6 right-3 flex flex-col items-center gap-5 z-20 pointer-events-auto">
-                  <div className="flex flex-col items-center gap-1 group/btn">
-                    <button 
-                      onClick={(e) => { e.stopPropagation(); setIsLiked(!isLiked); }}
-                      className="p-2 transition-transform active:scale-125"
+                  <div className="flex flex-col items-center gap-1">
+                    <div className="p-2">
+                       <FiEye className="text-white text-2xl" />
+                    </div>
+                    <span className="text-[10px] text-white font-bold">{activeClip.views}</span>
+                  </div>
+
+                  <div className="flex flex-col items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label="Share scene"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleShare();
+                      }}
+                      className="p-2"
                     >
-                      {isLiked ? (
-                        <FaHeart className="text-red-500 text-2xl drop-shadow-glow" />
-                      ) : (
-                        <FiHeart className="text-white text-2xl hover:text-white/70" />
-                      )}
-                    </button>
-                    <span className="text-[10px] text-white font-bold">{stats.likes}</span>
-                  </div>
-
-                  <div className="flex flex-col items-center gap-1">
-                    <button className="p-2">
-                       <FiMessageCircle className="text-white text-2xl hover:text-white/70 transition-colors" />
-                    </button>
-                    <span className="text-[10px] text-white font-bold">{stats.comments}</span>
-                  </div>
-
-                  <div className="flex flex-col items-center gap-1">
-                    <button className="p-2">
                        <FiSend className="text-white text-2xl hover:text-white/70 transition-colors" />
                     </button>
-                  </div>
-
-                  <div className="flex flex-col items-center gap-1">
-                    <button className="p-2">
-                       <FiBookmark className="text-white text-2xl hover:text-white/70 transition-colors" />
-                    </button>
-                  </div>
-
-                  <div className="flex flex-col items-center gap-1">
-                    <button className="p-2">
-                       <FiMoreVertical className="text-white text-xl hover:text-white/70 transition-colors" />
-                    </button>
+                    <span className="text-[10px] text-white font-bold">Share</span>
                   </div>
 
                   <div className="mt-2 w-7 h-7 rounded bg-zinc-800 border border-white/20 overflow-hidden shadow-lg animate-pulse">

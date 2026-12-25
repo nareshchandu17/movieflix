@@ -73,14 +73,15 @@ export default function ParentalControls({ onClose, onSave }: ParentalControlsPr
       const data = await response.json();
       
       if (data.success) {
+        const pc = data.data?.parentalControls;
         setSettings({
-          enabled: data.data.parentalControls?.enabled || false,
-          maturityRating: data.data.parentalControls?.maturityRating || 'TV-MA',
-          blockViolentContent: false,
-          blockSexualContent: false,
-          blockSubstanceUse: false,
-          maxWatchTime: 240,
-          allowedTimeSlots: []
+          enabled: Boolean(pc?.enabled),
+          maturityRating: pc?.maturityRating || 'TV-MA',
+          blockViolentContent: Boolean(pc?.blockViolentContent),
+          blockSexualContent: Boolean(pc?.blockSexualContent),
+          blockSubstanceUse: Boolean(pc?.blockSubstanceUse),
+          maxWatchTime: typeof pc?.maxWatchTime === 'number' ? pc.maxWatchTime : 240,
+          allowedTimeSlots: Array.isArray(pc?.allowedTimeSlots) ? pc.allowedTimeSlots : [],
         });
       }
     } catch (error) {

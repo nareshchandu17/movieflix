@@ -17,7 +17,7 @@ export default function ProfileLoadingBlocker() {
   // We check our mf_verified cookie via the session (if we stored it there)
   // Or handle it purely via the active profile + session state
   const isLocked = useMemo(() => {
-    if (!activeProfile?.pin) return false;
+    if (!activeProfile?.pinEnabled) return false;
     
     // If the profile has a pin, check if it's in the verified list for this session
     const verifiedProfiles = (session?.user as any)?.verifiedProfiles || [];

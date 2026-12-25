@@ -10,7 +10,13 @@
 import useSWR from "swr";
 import { Clip, ScenesApiResponse } from "@/lib/scenes/types";
 
-const fetcher = (url: string) => fetch(url).then((res) => res.json());
+const fetcher = async (url: string) => {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch scenes (${res.status})`);
+  }
+  return res.json();
+};
 
 export function useScenes(query: string | null) {
   const { data, error, isLoading } = useSWR<ScenesApiResponse>(

@@ -117,6 +117,9 @@ export default function ContinueWatching() {
     try {
       setLoading(true);
       const response = await fetch('/api/history/continue?limit=10');
+      if (!response.ok) {
+        throw new Error(`Failed to fetch continue watching (${response.status})`);
+      }
       const result: ContinueWatchingResponse = await response.json();
 
       if (result.success) {
@@ -184,12 +187,6 @@ export default function ContinueWatching() {
     <div className="mb-8">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-2xl font-bold">Continue Watching</h2>
-        <button
-          onClick={() => router.push('/history')}
-          className="text-blue-400 hover:text-blue-300 text-sm"
-        >
-          See all
-        </button>
       </div>
 
       <div className="flex gap-4 overflow-x-scroll scrollbar-hide">

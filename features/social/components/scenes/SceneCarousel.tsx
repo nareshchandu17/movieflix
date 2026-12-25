@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
 import { Clip } from "@/lib/scenes/types";
 import { useScenes } from "@/features/social/hooks/useScenes";
@@ -24,7 +25,7 @@ export default function SceneCarousel({ id, title, icon, query, onPlayClip, inde
   const [canScrollRight, setCanScrollRight] = useState(true);
 
   // Lazy-load: only fetch data when carousel is visible
-  const { clips, isLoading } = useScenes(isVisible ? query : null);
+  const { clips, isLoading, error } = useScenes(isVisible ? query : null);
 
   // IntersectionObserver for viewport entry
   useEffect(() => {
@@ -124,13 +125,13 @@ export default function SceneCarousel({ id, title, icon, query, onPlayClip, inde
         {/* Link to grid view - hidden until hover */}
         {clips.length > 0 && (
           <div className="opacity-0 group-hover/carousel:opacity-100 transition-all duration-300 transform translate-x-2 group-hover/carousel:translate-x-0">
-            <a 
+            <Link
               href={`/scenes/category/${id}`}
               className="text-xs font-bold text-red-500 hover:text-red-400 flex items-center gap-1 group/link"
             >
               VIEW ALL
               <FiChevronRight className="group-hover/link:translate-x-0.5 transition-transform" />
-            </a>
+            </Link>
           </div>
         )}
       </div>
@@ -164,6 +165,10 @@ export default function SceneCarousel({ id, title, icon, query, onPlayClip, inde
                 <ClipCard clip={clip} onPlay={(c) => onPlayClip(c, clips)} />
               </div>
             ))}
+          </div>
+        ) : error ? (
+          <div className="flex items-center justify-center h-[180px] px-4 md:px-12">
+            <p className="text-red-400 text-sm">Failed to load clips</p>
           </div>
         ) : (
           <div className="flex items-center justify-center h-[180px] px-4 md:px-12">

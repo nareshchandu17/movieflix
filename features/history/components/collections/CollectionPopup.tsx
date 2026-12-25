@@ -86,6 +86,9 @@ const CollectionPopup: React.FC<CollectionPopupProps> = ({
         if (response.ok) {
           setSavedCollectionIds(prev => prev.filter(id => id !== collectionId));
           showToast(`Removed from ${collectionName}`);
+        } else {
+          const errData = await response.json().catch(() => ({}));
+          showToast(errData.error || `Failed to remove from ${collectionName}`);
         }
       } else {
         const response = await fetch("/api/collections/add", {
@@ -107,10 +110,14 @@ const CollectionPopup: React.FC<CollectionPopupProps> = ({
         if (response.ok) {
           setSavedCollectionIds(prev => [...prev, collectionId]);
           showToast(`Added to ${collectionName}`);
+        } else {
+          const errData = await response.json().catch(() => ({}));
+          showToast(errData.error || `Failed to add to ${collectionName}`);
         }
       }
     } catch (error) {
       console.error("Error toggling collection:", error);
+      showToast("Failed to update collection");
     } finally {
       setUpdatingId(null);
     }

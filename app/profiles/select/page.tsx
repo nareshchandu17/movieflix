@@ -12,6 +12,7 @@ import type { Profile } from "@/features/profile/types/profiles";
 import PinModal from "@/features/profile/components/profiles/PinModal";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { getCsrfHeaders } from "@/lib/csrf-client";
+import { toast } from "sonner";
 
 export default function ProfileSelectPage() {
   const router = useRouter();
@@ -51,8 +52,9 @@ export default function ProfileSelectPage() {
         setTimeout(() => {
           window.location.href = "/";
         }, 600);
-      } catch {
+      } catch (err) {
         setSelectingProfile(null);
+        toast.error(err instanceof Error ? err.message : "Failed to select profile");
       }
     },
     [selectProfile, router]
@@ -102,28 +104,6 @@ export default function ProfileSelectPage() {
       router.replace("/profiles/create");
     }
   }, [loading, profiles.length, error, router]);
-
-  // Auto-selection: 1 profile or default profile → redirect to home
-  useEffect(() => {
-    if (!loading && !error && profiles.length > 0) {
-      // If only one profile, auto-select and redirect
-      if (profiles.length === 1) {
-        selectProfile(profiles[0]).then(() => {
-          window.location.href = "/";
-        });
-        return;
-      }
-      
-      // If multiple profiles and default exists, auto-select and redirect
-      const defaultProfile = profiles.find(p => p.isDefault);
-      if (defaultProfile) {
-        selectProfile(defaultProfile).then(() => {
-          window.location.href = "/";
-        });
-        return;
-      }
-    }
-  }, [loading, error, profiles, selectProfile]);
 
   if (!loading && profiles.length === 0 && !error) {
     return null;
@@ -358,10 +338,14 @@ export default function ProfileSelectPage() {
         >
           <Tooltip>
             <TooltipTrigger asChild>
-              <div className="flex items-center gap-2 text-[#555] hover:text-white transition-colors cursor-pointer group">
+              <button
+                type="button"
+                onClick={() => router.push("/settings")}
+                className="flex items-center gap-2 text-[#555] hover:text-white transition-colors cursor-pointer group"
+              >
                 <ShieldCheck className="w-4 h-4 text-[#E50914]/60 group-hover:text-[#E50914]" />
                 <span className="text-[12px] font-medium tracking-wide">Parental Controls</span>
-              </div>
+              </button>
             </TooltipTrigger>
             <TooltipContent>Manage access for kids</TooltipContent>
           </Tooltip>
@@ -370,10 +354,14 @@ export default function ProfileSelectPage() {
 
           <Tooltip>
             <TooltipTrigger asChild>
-              <div className="flex items-center gap-2 text-[#555] hover:text-white transition-colors cursor-pointer group" onClick={() => router.push("/settings/privacy")}>
+              <button
+                type="button"
+                onClick={() => router.push("/privacy")}
+                className="flex items-center gap-2 text-[#555] hover:text-white transition-colors cursor-pointer group"
+              >
                 <Lock className="w-4 h-4 text-[#E50914]/60 group-hover:text-[#E50914]" />
                 <span className="text-[12px] font-medium tracking-wide">Privacy</span>
-              </div>
+              </button>
             </TooltipTrigger>
             <TooltipContent>View privacy policy</TooltipContent>
           </Tooltip>
@@ -382,10 +370,14 @@ export default function ProfileSelectPage() {
 
           <Tooltip>
             <TooltipTrigger asChild>
-              <div className="flex items-center gap-2 text-[#555] hover:text-white transition-colors cursor-pointer group">
+              <button
+                type="button"
+                onClick={() => router.push("/settings")}
+                className="flex items-center gap-2 text-[#555] hover:text-white transition-colors cursor-pointer group"
+              >
                 <HelpCircle className="w-4 h-4 text-[#E50914]/60 group-hover:text-[#E50914]" />
                 <span className="text-[12px] font-medium tracking-wide">Help Center</span>
-              </div>
+              </button>
             </TooltipTrigger>
             <TooltipContent>Get support</TooltipContent>
           </Tooltip>

@@ -15,9 +15,26 @@ interface ComingSoonProps {
 export default function ComingSoon({ title = "Coming Soon" }: ComingSoonProps) {
   const [movies, setMovies] = useState<TMDBMovie[]>([]);
   const [loading, setLoading] = useState(true);
-  const [reminders, setReminders] = useState<Array<{ id: string; title: string; date: string; poster?: string }>>([]);
+  const [reminders, setReminders] = useState<Array<{ id: string; title: string; date: string; poster?: string }>>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const saved = window.localStorage.getItem('mf_upcoming_reminders');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const scrollRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('mf_upcoming_reminders', JSON.stringify(reminders));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [reminders]);
 
   // Fetch upcoming releases
   useEffect(() => {

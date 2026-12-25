@@ -3,18 +3,61 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Copy, Users, Shield, Link, LogOut, Settings } from 'lucide-react';
+import { toast } from 'sonner';
+import { useSession } from 'next-auth/react';
+
+interface RoomMember {
+  id: string;
+  name: string;
+  isHost?: boolean;
+}
 
 interface RoomSettingsModalProps {
   roomId: string;
   isOpen: boolean;
   onClose: () => void;
+  members?: RoomMember[];
+  onCloseRoom?: () => void;
+  onTogglePermissions?: () => void;
 }
 
-export function RoomSettingsModal({ roomId, isOpen, onClose }: RoomSettingsModalProps) {
-  const handleCopyLink = () => {
-    const url = `${window.location.origin}/watch-party/${roomId}`;
-    navigator.clipboard.writeText(url);
-    // You could add a toast here
+export function RoomSettingsModal({
+  roomId,
+  isOpen,
+  onClose,
+  members,
+  onCloseRoom,
+  onTogglePermissions,
+}: RoomSettingsModalProps) {
+  const { data: session } = useSession();
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const host = typeof window !== 'undefined' ? window.location.host : '';
+  const invitePath = `/watch-party/room/${roomId}`;
+
+  const activeMembers: RoomMember[] =
+    members && members.length > 0
+      ? members
+      : [
+          {
+            id: session?.user?.id || 'self',
+            name: session?.user?.name || 'You',
+            isHost: true,
+          },
+        ];
+
+  const handleCopyLink = async () => {
+    const url = `${origin}${invitePath}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Invite link copied!');
+    } catch {
+      toast.error('Failed to copy invite link');
+    }
+  };
+
+  const handleCloseRoom = () => {
+    onCloseRoom?.();
+    onClose();
   };
 
   return (
@@ -47,6 +90,7 @@ export function RoomSettingsModal({ roomId, isOpen, onClose }: RoomSettingsModal
                 </div>
               </div>
               <button 
+                type="button"
                 onClick={onClose}
                 className="p-2 hover:bg-white/5 rounded-full text-white/40 hover:text-white transition-colors"
               >
@@ -62,9 +106,10 @@ export function RoomSettingsModal({ roomId, isOpen, onClose }: RoomSettingsModal
                 </label>
                 <div className="flex gap-2">
                   <div className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 font-mono text-sm text-white/60 overflow-hidden whitespace-nowrap text-ellipsis">
-                    {window.location.host}/watch-party/{roomId}
+                    {host}{invitePath}
                   </div>
                   <button 
+                    type="button"
                     onClick={handleCopyLink}
                     className="px-4 bg-red-600 hover:bg-red-500 text-white rounded-xl transition-all active:scale-95 flex items-center justify-center gap-2 font-bold text-sm"
                   >
@@ -74,41 +119,61 @@ export function RoomSettingsModal({ roomId, isOpen, onClose }: RoomSettingsModal
                 </div>
               </div>
 
-              {/* Participants Section (Placeholder for functional state) */}
+              {/* Participants Section */}
               <div className="space-y-4">
                 <label className="text-xs font-bold text-white/40 uppercase tracking-widest flex items-center gap-2">
-                  <Users className="w-3 h-3" /> Active Members
+                  <Users className="w-3 h-3" /> Active Members ({activeMembers.length})
                 </label>
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/5">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-red-500 to-orange-500 p-0.5">
-                        <div className="w-full h-full rounded-full bg-black flex items-center justify-center text-xs font-bold text-white">Y</div>
+                <div className="space-y-3 max-h-40 overflow-y-auto">
+                  {activeMembers.map((member) => (
+                    <div
+                      key={member.id}
+                      className="flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/5"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-red-500 to-orange-500 p-0.5">
+                          <div className="w-full h-full rounded-full bg-black flex items-center justify-center text-xs font-bold text-white">
+                            {member.name.charAt(0).toUpperCase()}
+                          </div>
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-white flex items-center gap-2">
+                            {member.name}
+                            {member.isHost && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-red-600/20 text-[10px] text-red-400">
+                                HOST
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[10px] text-white/40 font-medium">
+                            {member.isHost ? 'Organizer' : 'Participant'}
+                          </p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-sm font-bold text-white flex items-center gap-2">
-                          You <span className="px-1.5 py-0.5 rounded-md bg-red-600/20 text-[10px] text-red-400">HOST</span>
-                        </p>
-                        <p className="text-[10px] text-white/40 font-medium">Organizer</p>
-                      </div>
+                      <div className="w-2 h-2 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]" />
                     </div>
-                    <div className="w-2 h-2 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]" />
-                  </div>
+                  ))}
                 </div>
               </div>
 
               {/* Management Actions */}
               <div className="pt-4 grid grid-cols-2 gap-3">
-                <button className="flex items-center justify-center gap-2 p-4 rounded-2xl bg-white/5 border border-white/10 text-white/60 hover:text-white hover:bg-white/10 transition-all font-bold text-sm">
+                <button
+                  type="button"
+                  onClick={onTogglePermissions}
+                  disabled={!onTogglePermissions}
+                  className="flex items-center justify-center gap-2 p-4 rounded-2xl bg-white/5 border border-white/10 text-white/60 hover:text-white hover:bg-white/10 transition-all font-bold text-sm disabled:opacity-40 disabled:cursor-not-allowed"
+                >
                   <Shield className="w-4 h-4" />
                   Permissions
                 </button>
                 <button 
-                  onClick={onClose}
+                  type="button"
+                  onClick={handleCloseRoom}
                   className="flex items-center justify-center gap-2 p-4 rounded-2xl bg-red-600/10 border border-red-500/20 text-red-500 hover:bg-red-600/20 transition-all font-bold text-sm"
                 >
                   <LogOut className="w-4 h-4" />
-                  Close Room
+                  {onCloseRoom ? 'Close Room' : 'Close'}
                 </button>
               </div>
             </div>

@@ -15,7 +15,7 @@ export default function CategoryPage({ params }: { params: Promise<{ slug: strin
   const [selectedClip, setSelectedClip] = useState<Clip | null>(null);
   
   const config = CAROUSEL_CONFIGS.find((c) => c.id === slug);
-  const { clips, isLoading } = useScenes(config?.query || null);
+  const { clips, isLoading, error } = useScenes(config?.query || null);
 
   const handlePlayClip = useCallback((clip: Clip) => {
     setSelectedClip(clip);
@@ -87,6 +87,10 @@ export default function CategoryPage({ params }: { params: Promise<{ slug: strin
                 <ClipCard clip={clip} onPlay={handlePlayClip} />
               </div>
             ))}
+          </div>
+        ) : error ? (
+          <div className="flex flex-col items-center justify-center py-20">
+            <p className="text-red-400 text-lg">Failed to load scenes. Please try again later.</p>
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center py-20">

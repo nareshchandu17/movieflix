@@ -173,7 +173,7 @@ export default function SceneHero({ onSearch }: SceneHeroProps) {
           ref={subtitleRef}
           className="mt-6 text-lg md:text-xl text-gray-300 max-w-3xl mx-auto opacity-0 font-medium tracking-wide drop-shadow-md"
         >
-          Discover the most iconic, spine-tingling, and unforgettable in cinema history
+          Discover the most iconic, spine-tingling, and unforgettable scenes in cinema history
         </p>
 
         {/* Integrated Search Bar */}

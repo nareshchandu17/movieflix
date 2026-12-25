@@ -15,6 +15,7 @@ import NotificationItem from "@/features/settings/components/notifications/Notif
 import { NotificationType } from "@/features/settings/types/notifications";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
+import { toast } from "sonner";
 import { getCsrfHeaders } from "@/lib/csrf-client";
 
 export default function NotificationsPage() {
@@ -43,11 +44,22 @@ export default function NotificationsPage() {
   // 2. Mark all as read mutation
   const markAllRead = useMutation({
     mutationFn: async () => {
-      await fetch("/api/notifications/read-all", { method: "PATCH", headers: { ...getCsrfHeaders() } });
+      const res = await fetch("/api/notifications/read-all", {
+        method: "PATCH",
+        headers: { ...getCsrfHeaders() },
+      });
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(errorData.error || "Failed to mark all notifications as read");
+      }
+      return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
       queryClient.invalidateQueries({ queryKey: ["notifications", "unread-count"] });
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Failed to mark all notifications as read");
     },
   });
 

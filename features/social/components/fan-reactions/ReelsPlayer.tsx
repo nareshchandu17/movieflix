@@ -3,7 +3,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { ReactionCard } from './ReactionCard';
-import { Loader2, Camera, ChevronUp, ChevronDown, Grid, LayoutList, Trash2, PlayCircle, Video, Clock, CheckCircle2, XCircle, LogIn } from 'lucide-react';
+import { Loader2, Camera, ChevronUp, ChevronDown, Grid, LayoutList, Trash2, PlayCircle, Video, Clock, CheckCircle2, XCircle, LogIn, X } from 'lucide-react';
 import { UploadModal } from './UploadModal';
 import { toast } from 'sonner';
 import { getCsrfHeaders } from '@/lib/csrf-client';
@@ -32,6 +32,7 @@ export function ReelsPlayer({ initialReactions = [], movieId }: ReelsPlayerProps
   const [isLoading, setIsLoading] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [previewReaction, setPreviewReaction] = useState<Reaction | null>(null);
   const [isFetchingMore, setIsFetchingMore] = useState(false);
 
   const { data: session, status } = useSession();
@@ -48,13 +49,17 @@ export function ReelsPlayer({ initialReactions = [], movieId }: ReelsPlayerProps
         : `/api/reactions?type=global&limit=10`;
 
       const res = await fetch(url);
+      if (!res.ok) {
+        throw new Error(`Failed to load reactions (${res.status})`);
+      }
       const data = await res.json();
+      const items = Array.isArray(data) ? data : [];
 
-      if (data.length < 10) setHasMore(false);
+      if (items.length < 10) setHasMore(false);
 
       setReactions(prev => {
         const existingIds = new Set(prev.map(r => r._id));
-        const uniqueNew = data.filter((r: Reaction) => !existingIds.has(r._id));
+        const uniqueNew = items.filter((r: Reaction) => !existingIds.has(r._id));
         return [...prev, ...uniqueNew];
       });
     } catch (error) {
@@ -74,6 +79,9 @@ export function ReelsPlayer({ initialReactions = [], movieId }: ReelsPlayerProps
     setIsLoading(true);
     try {
       const res = await fetch('/api/reactions?type=mine');
+      if (!res.ok) {
+        throw new Error(`Failed to load your reactions (${res.status})`);
+      }
       const data = await res.json();
       setUserReactions(Array.isArray(data) ? data : []);
     } catch (error) {
@@ -211,7 +219,19 @@ export function ReelsPlayer({ initialReactions = [], movieId }: ReelsPlayerProps
             ) : userReactions.length > 0 ? (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                 {userReactions.map((reaction) => (
-                  <div key={reaction._id} className="group relative aspect-[9/16] bg-zinc-900 rounded-xl overflow-hidden border border-zinc-800">
+                  <div
+                    key={reaction._id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setPreviewReaction(reaction)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setPreviewReaction(reaction);
+                      }
+                    }}
+                    className="group relative aspect-[9/16] bg-zinc-900 rounded-xl overflow-hidden border border-zinc-800 cursor-pointer"
+                  >
                     <img
                       src={reaction.thumbnailUrl}
                       alt={reaction.caption || 'Your reaction'}
@@ -295,13 +315,48 @@ export function ReelsPlayer({ initialReactions = [], movieId }: ReelsPlayerProps
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
         onSuccess={(newReaction) => {
-          setReactions(prev => [newReaction, ...prev]);
           setUserReactions(prev => [newReaction, ...prev]);
-          // If we're on the first slide, we might want to stay there
-          setActiveIndex(0);
+          if (newReaction?.status === 'approved') {
+            setReactions(prev => [newReaction, ...prev]);
+            setActiveIndex(0);
+          }
         }}
         defaultMovieId={movieId}
       />
+
+      {previewReaction && (
+        <div
+          className="fixed inset-0 z-[200] flex items-center justify-center bg-black/90 backdrop-blur-md p-4"
+          onClick={() => setPreviewReaction(null)}
+        >
+          <div
+            className="relative w-full max-w-sm aspect-[9/16] bg-zinc-950 rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              aria-label="Close preview"
+              onClick={() => setPreviewReaction(null)}
+              className="absolute top-3 right-3 z-20 p-2 rounded-full bg-black/70 text-white hover:bg-black transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <video
+              src={previewReaction.videoUrl}
+              poster={previewReaction.thumbnailUrl}
+              controls
+              autoPlay
+              playsInline
+              className="w-full h-full object-cover"
+            />
+            {previewReaction.caption && (
+              <div className="absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-black/90 to-transparent pointer-events-none">
+                <p className="text-sm text-white">{previewReaction.caption}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -45,10 +45,11 @@ export function WatchHistoryProvider({ children }: { children: ReactNode }) {
   const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [needsProfileSelection, setNeedsProfileSelection] = useState(false);
-  const [totalWatchTime, setTotalWatchTime] = useState(0);
-  const [completedCount, setCompletedCount] = useState(0);
-  const [inProgressCount, setInProgressCount] = useState(0);
   const fetchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const totalWatchTime = watchHistory.reduce((sum, item) => sum + (item.progress || 0), 0);
+  const completedCount = watchHistory.filter((item) => item.completed).length;
+  const inProgressCount = watchHistory.filter((item) => !item.completed && item.progress > 0).length;
 
   const fetchWatchHistory = async () => {
     if (!isAuthenticated) {

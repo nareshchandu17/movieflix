@@ -147,8 +147,9 @@ export function ProgressBar() {
             onClick={(e) => {
               e.stopPropagation();
               const { setActiveReaction, seek } = usePlayerState.getState();
-              // Seek 5 seconds before for context, or to the exact timestamp
-              seek(Math.max(0, reaction.movieTimestamp - 2)); 
+              const targetTime = Math.max(0, reaction.movieTimestamp - 2);
+              seek(targetTime);
+              window.dispatchEvent(new CustomEvent('player:force-seek', { detail: targetTime }));
               setActiveReaction(reaction);
             }}
           >

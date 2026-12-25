@@ -112,10 +112,15 @@ export const WatchPartySidePanel = ({
     else if (activeTab === "chat") setNewMessagesBelow(true);
   }, [messages, activeTab, scrollToBottom]);
 
+  const onTypingChangeRef = useRef(onTypingChange);
+  useEffect(() => {
+    onTypingChangeRef.current = onTypingChange;
+  }, [onTypingChange]);
+
   useEffect(() => () => {
     if (typingTimer.current) clearTimeout(typingTimer.current);
-    void onTypingChange(false);
-  }, [onTypingChange]);
+    void onTypingChangeRef.current(false);
+  }, []);
 
   const handleSend = async (event?: React.FormEvent) => {
     event?.preventDefault();

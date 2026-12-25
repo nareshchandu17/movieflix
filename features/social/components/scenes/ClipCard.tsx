@@ -3,7 +3,7 @@
 import { useState, useRef, useCallback } from "react";
 import { motion } from "framer-motion";
 import { Clip } from "@/lib/scenes/types";
-import { FiPlay, FiClock, FiEye, FiHeart, FiRepeat } from "react-icons/fi";
+import { FiPlay, FiEye, FiRepeat } from "react-icons/fi";
 
 interface ClipCardProps {
   clip: Clip;
@@ -16,11 +16,6 @@ export default function ClipCard({ clip, onPlay }: ClipCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const lightRef = useRef<HTMLDivElement>(null);
   const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Mock stats for premium feel
-  const mockLikes = (parseInt(clip.views) || 50) > 1000 
-    ? (Math.floor(parseInt(clip.views) / 4) + "K")
-    : (Math.floor(Math.random() * 100) + 10 + "K");
 
   // Handle hover with 400ms delay for snappier feel
   const handleMouseEnter = useCallback(() => {
@@ -148,16 +143,12 @@ export default function ClipCard({ clip, onPlay }: ClipCardProps) {
               <FiEye className="text-red-500 text-xs" />
               {clip.views}
             </span>
-            <span className="flex items-center gap-1.5">
-              <FiHeart className="text-red-500 text-xs" />
-              {mockLikes}
-            </span>
             <FiRepeat className="text-gray-400 text-xs" />
           </div>
           
-          <button className="w-8 h-8 rounded-full bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20">
+          <div className="w-8 h-8 rounded-full bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20">
              <FiPlay className="text-white text-xs ml-0.5" />
-          </button>
+          </div>
         </div>
       </div>
 

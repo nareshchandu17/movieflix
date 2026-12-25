@@ -14,6 +14,7 @@ interface WatchPartyDashboardProps {
   onPlay?: () => void;
   onPause?: () => void;
   onSeek?: (time: number) => void;
+  onManage?: () => void;
   movieTitle?: string;
   hostName?: string;
 }
@@ -27,6 +28,7 @@ export const WatchPartyDashboard = React.memo(({
   onPlay,
   onPause,
   onSeek,
+  onManage,
   movieTitle,
   hostName = 'Host'
 }: WatchPartyDashboardProps) => {
@@ -105,7 +107,15 @@ export const WatchPartyDashboard = React.memo(({
                </div>
             )}
             {card.action && (
-              <button className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-[9px] font-bold text-white uppercase tracking-widest transition-all">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onManage?.();
+                }}
+                disabled={!onManage}
+                className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-[9px] font-bold text-white uppercase tracking-widest transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+              >
                 {card.action}
               </button>
             )}

@@ -517,7 +517,6 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
 
         // Fetch cast and crew
         const credits = await api.getCredits("tv", id);
-        console.log('Credits data:', credits); // Debug log
         setCast(credits.cast.slice(0, 15));
 
         // Filter crew (Directors, Executive Producers, etc.)

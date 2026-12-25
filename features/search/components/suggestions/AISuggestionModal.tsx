@@ -116,15 +116,12 @@ const AISuggestionModal = ({ isOpen, onClose }: AISuggestionModalProps) => {
           signal: abortControllerRef.current.signal,
         });
 
-        // Safely parse response body with fallback to text
-        let data: AIResponse | null;
-        let responseBody: string;
+        // Safely read response body once and parse JSON
+        const responseBody = await response.text();
+        let data: AIResponse | null = null;
         try {
-          data = (await response.json()) as AIResponse;
-          responseBody = JSON.stringify(data);
+          data = responseBody ? (JSON.parse(responseBody) as AIResponse) : null;
         } catch {
-          // Fallback to text if JSON parsing fails
-          responseBody = await response.text();
           data = null;
         }
 

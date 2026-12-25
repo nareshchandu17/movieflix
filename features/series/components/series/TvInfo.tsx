@@ -44,9 +44,6 @@ const TvInfo = ({ id }: TvInfoProps) => {
       setIsLoading(true);
 
       try {
-        console.log(
-          `[SeriesDetail] Fetching series details for ID: ${parsedId}`
-        );
         const data = (await api.getDetails("tv", parsedId)) as TMDBTVDetail;
 
         if (!isMounted) return;

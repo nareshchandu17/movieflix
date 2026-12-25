@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-
+import React, { useState } from "react";
+import Link from "next/link";
 import CatchUpModal from "@/features/watch/components/video/CatchUpModal";
 import { ReactionRecorder } from "@/features/social/components/reactions/ReactionRecorder";
-import { History, Camera, Video } from "lucide-react";
+import { History, Camera, Play } from "lucide-react";
 
 interface MediaPlayerProps {
   mediaId: string | number;
@@ -13,6 +13,9 @@ interface MediaPlayerProps {
   season?: number;
   episode?: number;
   className?: string;
+  currentTimestamp?: number;
+  skippedFrom?: number;
+  skippedTo?: number;
 }
 
 const MediaPlayer = ({
@@ -22,21 +25,23 @@ const MediaPlayer = ({
   season,
   episode,
   className = "",
+  currentTimestamp = 0,
+  skippedFrom = 0,
+  skippedTo = 0,
 }: MediaPlayerProps) => {
-  const [showPrompt, setShowPrompt] = useState(false);
   const [showModal, setShowModal] = useState(false);
 
   // Reaction Clips State
   const [isSessionActive, setIsSessionActive] = useState(false);
 
-
-
-  const embedUrl =
-    type === "movie"
-      ? `https://v2.vidsrc.me/embed/${mediaId}`
-      : season && episode
-      ? `https://v2.vidsrc.me/embed/${mediaId}/${season}-${episode}`
-      : `https://v2.vidsrc.me/embed/tv/${mediaId}`;
+  const watchQuery = new URLSearchParams();
+  if (type === "tv") {
+    watchQuery.set("type", "tv");
+    if (season) watchQuery.set("season", String(season));
+    if (episode) watchQuery.set("episode", String(episode));
+  }
+  const watchHref = `/watch/${mediaId}${watchQuery.toString() ? `?${watchQuery.toString()}` : ""}`;
+  const hasSkipRange = skippedTo > skippedFrom;
 
   return (
     <div className={`glass-container p-4 lg:p-6 ${className}`}>
@@ -56,6 +61,7 @@ const MediaPlayer = ({
           
           <div className="flex gap-3">
             <button 
+              type="button"
               onClick={() => setIsSessionActive(!isSessionActive)}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all border ${
                 isSessionActive 
@@ -67,8 +73,11 @@ const MediaPlayer = ({
               {isSessionActive ? 'Reaction Session Active' : 'Start Reaction Session'}
             </button>
             <button 
+              type="button"
               onClick={() => setShowModal(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-bold transition-all border border-white/10"
+              disabled={!hasSkipRange}
+              title={hasSkipRange ? "Get a catch-up summary" : "Open in Watch Player to track playback progress"}
+              className="flex items-center gap-2 px-4 py-2 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-bold transition-all border border-white/10 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <History className="w-4 h-4 text-primary" /> Catch Up
             </button>
@@ -76,15 +85,23 @@ const MediaPlayer = ({
         </div>
 
         <div className="relative">
-          <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black/50">
-            <iframe
-              src={embedUrl}
-              title={`${title} - Video Player`}
-              className="absolute inset-0 w-full h-full border-0 rounded-xl"
-              allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
-              allowFullScreen
-              loading="lazy"
-            />
+          <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-white/10 flex flex-col items-center justify-center p-6 text-center gap-4">
+            <div className="w-16 h-16 rounded-full bg-red-600/20 border border-red-500/30 flex items-center justify-center">
+              <Play className="w-7 h-7 text-red-500 fill-red-500 ml-0.5" />
+            </div>
+            <div className="space-y-1 max-w-md">
+              <h3 className="text-white font-bold text-lg">Ready to watch {title}</h3>
+              <p className="text-zinc-400 text-sm">
+                Launch the MovieFlix Watch Player for authorized playback with synced progress and reaction timestamps.
+              </p>
+            </div>
+            <Link
+              href={watchHref}
+              className="px-6 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm transition-colors flex items-center gap-2"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              Open in Watch Player
+            </Link>
           </div>
 
           <div
@@ -92,14 +109,12 @@ const MediaPlayer = ({
                         to-primary/10 rounded-2xl blur-xl opacity-50 -z-10"
           />
 
-
-
-          {showModal && (
+          {showModal && hasSkipRange && (
             <CatchUpModal 
               contentId={mediaId.toString()}
               contentType={type === "movie" ? "Movie" : "Series"}
-              skippedFrom={0} // To be implemented with dynamic data
-              skippedTo={0} // To be implemented with dynamic data
+              skippedFrom={skippedFrom}
+              skippedTo={skippedTo}
               onClose={() => setShowModal(false)}
             />
           )}
@@ -109,7 +124,7 @@ const MediaPlayer = ({
             <ReactionRecorder 
               movieId={mediaId.toString()}
               movieTitle={title}
-              movieTimestamp={0}
+              movieTimestamp={currentTimestamp}
               isOpen={isSessionActive}
               onClose={() => setIsSessionActive(false)}
             />

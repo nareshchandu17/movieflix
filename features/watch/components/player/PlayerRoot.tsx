@@ -132,6 +132,9 @@ export function PlayerRoot({ contentId, url, title, roomId, isWatchParty, conten
     return () => {
       window.removeEventListener('player:open-recorder', handleOpenRecorder);
       window.removeEventListener('player:open-room-settings', handleOpenRoomSettings);
+      if (clickTimeout.current) {
+        clearTimeout(clickTimeout.current);
+      }
     };
   }, []);
 

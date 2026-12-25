@@ -19,6 +19,8 @@ export default function ReactionsPage({ params }: ReactionsPageProps) {
   const [movieTitle, setMovieTitle] = useState("");
   const [viewMode, setViewMode] = useState<'grid' | 'feed'>('grid');
   const [filter, setFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'recent' | 'most-liked' | 'most-viewed'>('recent');
 
   useEffect(() => {
     async function loadData() {
@@ -26,8 +28,12 @@ export default function ReactionsPage({ params }: ReactionsPageProps) {
         setLoading(true);
         // Fetch reactions
         const res = await fetch(`/api/movies/${movieId}/reactions?limit=20`);
-        const data = await res.json();
-        setReactions(data.reactions || []);
+        if (res.ok) {
+          const data = await res.json();
+          setReactions(data.reactions || []);
+        } else {
+          setReactions([]);
+        }
         
         // Fetch movie details for title using secure API route
         const movieRes = await fetch(`/api/movie/${movieId}`);
@@ -43,6 +49,37 @@ export default function ReactionsPage({ params }: ReactionsPageProps) {
     }
     loadData();
   }, [movieId]);
+
+  const visibleReactions = React.useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    let list = reactions.filter((r) => {
+      if (!query) return true;
+      return (
+        (r.caption || '').toLowerCase().includes(query) ||
+        (r.moodEmoji || '').toLowerCase().includes(query)
+      );
+    });
+
+    if (filter === 'trending') {
+      list = [...list].sort((a, b) => (b.views || 0) - (a.views || 0));
+    } else if (filter === 'most-liked') {
+      list = [...list].sort((a, b) => (b.likes || 0) - (a.likes || 0));
+    } else if (filter === 'recent') {
+      list = [...list].sort(
+        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      );
+    } else if (sortBy === 'most-liked') {
+      list = [...list].sort((a, b) => (b.likes || 0) - (a.likes || 0));
+    } else if (sortBy === 'most-viewed') {
+      list = [...list].sort((a, b) => (b.views || 0) - (a.views || 0));
+    } else {
+      list = [...list].sort(
+        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      );
+    }
+
+    return list;
+  }, [reactions, searchQuery, filter, sortBy]);
 
   return (
     <div className="min-h-screen bg-[#050505] text-white">
@@ -71,6 +108,8 @@ export default function ReactionsPage({ params }: ReactionsPageProps) {
               <Search className="w-4 h-4 text-white/40" />
               <input 
                 type="text" 
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search reactions..." 
                 className="bg-transparent border-none outline-none text-sm ml-2 w-48"
               />
@@ -113,9 +152,21 @@ export default function ReactionsPage({ params }: ReactionsPageProps) {
             ))}
           </div>
           
-          <button className="flex items-center gap-2 px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-xs font-bold uppercase tracking-widest text-white/60 hover:text-white transition-all">
+          <button
+            type="button"
+            onClick={() =>
+              setSortBy((prev) =>
+                prev === 'recent'
+                  ? 'most-liked'
+                  : prev === 'most-liked'
+                    ? 'most-viewed'
+                    : 'recent'
+              )
+            }
+            className="flex items-center gap-2 px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-xs font-bold uppercase tracking-widest text-white/60 hover:text-white transition-all"
+          >
             <SlidersHorizontal className="w-4 h-4" />
-            Sort By
+            Sort: {sortBy.replace('-', ' ')}
           </button>
         </div>
 
@@ -125,7 +176,7 @@ export default function ReactionsPage({ params }: ReactionsPageProps) {
               <div key={i} className="aspect-[9/16] bg-white/5 rounded-2xl animate-pulse border border-white/5" />
             ))}
           </div>
-        ) : reactions.length > 0 ? (
+        ) : visibleReactions.length > 0 ? (
           <motion.div 
             layout
             className={viewMode === 'grid' 
@@ -134,7 +185,7 @@ export default function ReactionsPage({ params }: ReactionsPageProps) {
             }
           >
             <AnimatePresence mode="popLayout">
-              {reactions.map((reaction, index) => (
+              {visibleReactions.map((reaction, index) => (
                 <motion.div
                   key={reaction._id}
                   initial={{ opacity: 0, y: 20 }}

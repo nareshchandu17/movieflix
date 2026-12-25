@@ -175,10 +175,22 @@ export const WatchPartyPlayer = ({
     }, 4000);
   }, [showSettings]);
 
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const syncFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    syncFullscreen();
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
+
   useEffect(() => {
     const handleMouseMove = () => resetUITimer();
     window.addEventListener("mousemove", handleMouseMove);
-    return () => window.removeEventListener("mousemove", handleMouseMove);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      if (uiTimeout.current) clearTimeout(uiTimeout.current);
+    };
   }, [resetUITimer]);
 
   // 5. Playback controls (host/controller only)
@@ -281,6 +293,7 @@ export const WatchPartyPlayer = ({
   const handleProgressDragMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!isDragging) return;
     handleProgressHover(e);
+    handleSeek(e);
   };
 
   const handleProgressDragEnd = () => {
@@ -609,7 +622,7 @@ export const WatchPartyPlayer = ({
                     onClick={handleFullscreen}
                     className="flex items-center justify-center w-9 h-9 rounded-full text-white/70 hover:text-white hover:bg-white/10 transition-colors"
                   >
-                    {document.fullscreenElement ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
+                    {isFullscreen ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
                   </motion.button>
                 </div>
               </div>

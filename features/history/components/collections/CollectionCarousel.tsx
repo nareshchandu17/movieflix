@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import Image from "next/image";
+import { toast } from "sonner";
 import { getCsrfHeaders } from "@/lib/csrf-client";
 
 export interface CollectionMediaItem {
@@ -55,12 +56,12 @@ export default function CollectionCarousel({ title, items: initialItems }: Colle
         setShowDeleteModal(false);
         setItemToDelete(null);
       } else {
-        const error = await res.json();
-        alert(error.error || "Failed to remove item");
+        const error = await res.json().catch(() => ({}));
+        toast.error(error.error || "Failed to remove item");
       }
     } catch (err) {
       console.error(err);
-      alert("Something went wrong");
+      toast.error("Something went wrong");
     } finally {
       setIsDeleting(false);
     }
@@ -187,7 +188,9 @@ export default function CollectionCarousel({ title, items: initialItems }: Colle
               <button 
                 onClick={(e) => {
                   e.stopPropagation();
-                  router.push(`/${item.mediaType}/${item.tmdbId}`);
+                  const routeSegment =
+                    item.mediaType === 'series' || item.mediaType === 'anime' ? 'series' : 'movie';
+                  router.push(`/${routeSegment}/${item.tmdbId}`);
                 }}
                 className="w-[75%] bg-white hover:bg-red-500 text-black hover:text-white py-2 rounded-lg text-xs font-black transition-all flex items-center justify-center gap-1"
               >

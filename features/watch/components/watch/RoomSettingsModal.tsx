@@ -192,12 +192,18 @@ export function RoomSettingsModal({
     setConfirmEnd(false);
 
     fetch(`/api/pusher/watchparty/settings?roomId=${encodeURIComponent(roomId)}`)
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) throw new Error("Failed to load room settings");
+        return r.json();
+      })
       .then((data) => {
         if (cancelled) return;
         if (data.success) {
           setSettings(data.settings);
           setDraft(data.settings);
+          setShowPasswordField(Boolean(data.settings?.isPrivate));
+        } else {
+          toast.error(data.error || "Failed to load room settings");
         }
       })
       .catch(() => {

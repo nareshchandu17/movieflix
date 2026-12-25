@@ -37,7 +37,7 @@ export const usePrefetch = () => {
    */
   const prefetchTV = (id: number) => {
     // 1. Prefetch Next.js route
-    router.prefetch(`/tv/${id}`);
+    router.prefetch(`/series/${id}`);
 
     // 2. Prefetch TMDB data into React Query cache
     queryClient.prefetchQuery({

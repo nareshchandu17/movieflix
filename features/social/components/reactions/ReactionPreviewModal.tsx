@@ -68,10 +68,15 @@ export function ReactionPreviewModal({
         body: formData,
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (response.ok) {
-        toast.success("Reaction posted to feed!");
+        const isPending = data?.reaction?.status === "pending";
+        toast.success(
+          isPending
+            ? "Reaction submitted for review!"
+            : "Reaction posted to feed!"
+        );
         if (onSuccess) onSuccess(data.reaction);
         onClose();
         router.refresh();
@@ -218,7 +223,7 @@ export function ReactionPreviewModal({
                     className="flex items-center gap-2"
                   >
                     <Share2 className="w-5 h-5" />
-                    <span>Post to Feed</span>
+                    <span>Submit for Review</span>
                   </motion.div>
                 )}
               </AnimatePresence>

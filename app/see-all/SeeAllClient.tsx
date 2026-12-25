@@ -26,6 +26,7 @@ export default function SeeAllClient() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<number | null>(null);
 
   const loaderRef = useRef<HTMLDivElement>(null);
@@ -50,6 +51,7 @@ export default function SeeAllClient() {
         });
 
         if (!res.ok) throw new Error("Failed to load items");
+        setError(null);
         const data = await res.json();
 
         if (data && Array.isArray(data.items) && data.items.length > 0) {
@@ -62,6 +64,8 @@ export default function SeeAllClient() {
         }
       } catch (err) {
         console.error("[SeeAllClient] Error loading page:", err);
+        setError(err instanceof Error ? err.message : "Failed to load recommendations");
+        setHasMore(false);
       } finally {
         setLoading(false);
         setLoadingMore(false);
@@ -103,7 +107,7 @@ export default function SeeAllClient() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 mb-12 pb-8 border-b border-gray-800">
           <div className="flex items-center gap-6">
             <Link
-              href="/"
+              href="/home"
               className="p-2.5 rounded-full bg-gray-900 hover:bg-gray-800 border border-gray-800 transition-colors text-gray-300 hover:text-white"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -132,11 +136,22 @@ export default function SeeAllClient() {
               />
             ))}
           </div>
+        ) : error ? (
+          <div className="text-center py-24 bg-gray-900/40 rounded-2xl border border-red-500/20">
+            <p className="text-lg text-red-400 font-semibold">{error}</p>
+            <button
+              type="button"
+              onClick={() => fetchPage(1, true)}
+              className="mt-4 inline-block px-6 py-2.5 rounded-full bg-red-600 hover:bg-red-700 font-semibold transition-colors"
+            >
+              Retry
+            </button>
+          </div>
         ) : items.length === 0 ? (
           <div className="text-center py-24 bg-gray-900/40 rounded-2xl border border-gray-800">
             <p className="text-lg text-gray-400 font-semibold">No recommendations found matching this strategy.</p>
             <Link
-              href="/"
+              href="/home"
               className="mt-4 inline-block px-6 py-2.5 rounded-full bg-red-600 hover:bg-red-700 font-semibold transition-colors"
             >
               Back to Home

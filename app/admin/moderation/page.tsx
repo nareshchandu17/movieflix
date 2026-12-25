@@ -17,6 +17,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { toast } from 'sonner';
 
 interface ModerationReaction {
   _id: string;
@@ -55,10 +56,15 @@ export default function ModerationPage() {
     setLoading(true);
     try {
       const res = await fetch(`/api/admin/reactions?status=${statusFilter}`);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to load reactions');
+      }
       const data = await res.json();
       setReactions(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error('Failed to fetch:', error);
+      toast.error(error instanceof Error ? error.message : 'Failed to load reactions');
     } finally {
       setLoading(false);
     }
@@ -73,11 +79,16 @@ export default function ModerationPage() {
         body: JSON.stringify({ id, status })
       });
 
-      if (res.ok) {
-        setReactions(prev => prev.filter(r => r._id !== id));
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to update reaction status');
       }
+
+      setReactions(prev => prev.filter(r => r._id !== id));
+      toast.success(`Reaction ${status}`);
     } catch (error) {
       console.error('Action failed:', error);
+      toast.error(error instanceof Error ? error.message : 'Failed to update reaction status');
     } finally {
       setActioningId(null);
     }

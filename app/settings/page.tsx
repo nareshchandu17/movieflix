@@ -1,9 +1,28 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { signOut } from "next-auth/react";
 import { User, Bell, Shield, Palette, Globe, CreditCard, HelpCircle, LogOut, Save, X } from "lucide-react";
 import { toast } from "sonner";
 import { getCsrfHeaders } from "@/lib/csrf-client";
+
+interface SubscriptionInfo {
+  hasActiveSubscription: boolean;
+  subscription: {
+    planId: string;
+    billingCycle: string;
+    status: string;
+    currentPeriodEnd: string;
+    cancelAtPeriodEnd: boolean;
+    plan?: {
+      name: string;
+      monthlyPrice: number;
+      annualPrice: number;
+      currency: string;
+    };
+  } | null;
+}
 
 interface UserSettings {
   profile: {
@@ -41,10 +60,15 @@ interface UserSettings {
 }
 
 const SettingsPage = () => {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState("profile");
   const [loading, setLoading] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [subscriptionInfo, setSubscriptionInfo] = useState<SubscriptionInfo>({
+    hasActiveSubscription: false,
+    subscription: null,
+  });
   
   const [settings, setSettings] = useState<UserSettings>({
     profile: {
@@ -109,13 +133,29 @@ const SettingsPage = () => {
   const saveSettings = async () => {
     setLoading(true);
     try {
+      const payload = {
+        profile: {
+          firstName: settings.profile.firstName,
+          lastName: settings.profile.lastName,
+          phone: settings.profile.phone,
+          avatar: settings.profile.avatar,
+        },
+        notifications: settings.notifications,
+        privacy: {
+          profileVisibility: settings.privacy.profileVisibility,
+          watchHistoryVisibility: settings.privacy.watchHistoryVisibility,
+          dataCollection: settings.privacy.dataCollection,
+        },
+        appearance: settings.appearance,
+      };
+
       const response = await fetch('/api/settings', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
           ...getCsrfHeaders()
         },
-        body: JSON.stringify(settings)
+        body: JSON.stringify(payload)
       });
 
       if (!response.ok) {
@@ -181,21 +221,50 @@ const SettingsPage = () => {
     };
 
     loadSettings();
+
+    const loadSubscription = async () => {
+      try {
+        const response = await fetch('/api/payment/subscription');
+        if (response.ok) {
+          const data = await response.json();
+          setSubscriptionInfo({
+            hasActiveSubscription: Boolean(data.hasActiveSubscription),
+            subscription: data.subscription || null,
+          });
+        }
+      } catch (error) {
+        console.error('Failed to load subscription:', error);
+      }
+    };
+
+    loadSubscription();
   }, []);
 
   const renderProfileSettings = () => (
     <div className="space-y-8">
       <div className="flex items-center space-x-6">
-        <div className="w-24 h-24 rounded-2xl bg-gradient-to-br from-red-600 to-red-800 flex items-center justify-center shadow-lg shadow-red-500/25">
-          <span className="text-white text-3xl font-bold">
-            {settings.profile.firstName[0]}{settings.profile.lastName[0]}
-          </span>
+        <div className="w-24 h-24 rounded-2xl bg-gradient-to-br from-red-600 to-red-800 flex items-center justify-center shadow-lg shadow-red-500/25 overflow-hidden">
+          {settings.profile.avatar ? (
+            <img
+              src={settings.profile.avatar}
+              alt="Profile avatar"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <span className="text-white text-3xl font-bold">
+              {settings.profile.firstName?.[0]}{settings.profile.lastName?.[0]}
+            </span>
+          )}
         </div>
         <div>
-          <button className="px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-xl font-medium hover:from-blue-700 hover:to-blue-800 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-blue-500/25 mb-2">
+          <button
+            type="button"
+            disabled
+            className="px-6 py-3 bg-slate-700/60 text-gray-400 rounded-xl font-medium cursor-not-allowed mb-2 border border-white/10"
+          >
             Change Avatar
           </button>
-          <p className="text-gray-400 text-sm">JPG, PNG or GIF. Max size 2MB</p>
+          <p className="text-gray-400 text-sm">Synced from your Google account.</p>
         </div>
       </div>
 
@@ -293,8 +362,7 @@ const SettingsPage = () => {
 
       {[
         { key: 'watchHistoryVisibility', label: 'Watch History Visibility', desc: 'Allow others to see your watch history' },
-        { key: 'dataCollection', label: 'Data Collection', desc: 'Allow us to collect usage data for better recommendations' },
-        { key: 'twoFactorAuth', label: 'Two-Factor Authentication', desc: 'Add an extra layer of security to your account' }
+        { key: 'dataCollection', label: 'Data Collection', desc: 'Allow us to collect usage data for better recommendations' }
       ].map(({ key, label, desc }) => (
         <div key={key} className="flex items-center justify-between p-4 bg-slate-800/30 backdrop-blur-sm border border-white/10 rounded-xl">
           <div>
@@ -302,6 +370,7 @@ const SettingsPage = () => {
             <p className="text-gray-400 text-sm">{desc}</p>
           </div>
           <button
+            type="button"
             onClick={() => handleSettingChange('privacy', key, !settings.privacy[key as keyof typeof settings.privacy])}
             className={`relative w-14 h-8 rounded-full transition-all duration-300 hover:shadow-lg hover:shadow-red-500/25 transform hover:scale-105 ${
               settings.privacy[key as keyof typeof settings.privacy] 
@@ -317,6 +386,25 @@ const SettingsPage = () => {
           </button>
         </div>
       ))}
+
+      <div className="flex items-center justify-between p-4 bg-slate-800/20 backdrop-blur-sm border border-white/10 rounded-xl opacity-75">
+        <div>
+          <h3 className="text-white font-medium">Two-Factor Authentication</h3>
+          <p className="text-gray-400 text-sm">Managed directly through your Google account security settings</p>
+        </div>
+        <button
+          type="button"
+          disabled
+          aria-label="Two-factor authentication is managed by your Google account"
+          className={`relative w-14 h-8 rounded-full cursor-not-allowed ${
+            settings.privacy.twoFactorAuth ? 'bg-green-600/70' : 'bg-gray-700'
+          }`}
+        >
+          <div className={`absolute top-1 w-6 h-6 bg-white/80 rounded-full ${
+            settings.privacy.twoFactorAuth ? 'translate-x-7' : 'translate-x-1'
+          }`} />
+        </button>
+      </div>
     </div>
   );
 
@@ -392,98 +480,159 @@ const SettingsPage = () => {
     </div>
   );
 
-  const renderBillingSettings = () => (
-    <div className="space-y-6">
-      <div className="bg-gradient-to-br from-slate-800/30 to-slate-900/30 backdrop-blur-xl border border-white/10 rounded-2xl p-6">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h3 className="text-white font-bold text-xl capitalize">{settings.billing.plan} Plan</h3>
-            <p className="text-gray-400">Current subscription</p>
+  const renderBillingSettings = () => {
+    const activeSub = subscriptionInfo.subscription;
+    const planDetails = activeSub?.plan;
+    const isAnnual = activeSub?.billingCycle === 'annually';
+    const price = planDetails
+      ? isAnnual
+        ? planDetails.annualPrice
+        : planDetails.monthlyPrice
+      : 0;
+    const formattedPrice = activeSub
+      ? `₹${price.toLocaleString('en-IN')} / ${isAnnual ? 'year' : 'month'}`
+      : '₹0';
+    const nextBillingDate = activeSub?.currentPeriodEnd
+      ? new Date(activeSub.currentPeriodEnd).toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        })
+      : '—';
+    const statusLabel = !activeSub
+      ? 'Free'
+      : activeSub.cancelAtPeriodEnd
+        ? 'Ending Soon'
+        : 'Active';
+    const autoRenewEnabled = Boolean(activeSub && !activeSub.cancelAtPeriodEnd);
+
+    return (
+      <div className="space-y-6">
+        <div className="bg-gradient-to-br from-slate-800/30 to-slate-900/30 backdrop-blur-xl border border-white/10 rounded-2xl p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-white font-bold text-xl capitalize">
+                {planDetails?.name || `${settings.billing.plan} Plan`}
+              </h3>
+              <p className="text-gray-400">
+                {activeSub ? 'Current subscription' : 'No active paid subscription'}
+              </p>
+            </div>
+            <div className={`px-4 py-2 text-white rounded-xl font-semibold ${
+              !activeSub
+                ? 'bg-zinc-700'
+                : activeSub.cancelAtPeriodEnd
+                  ? 'bg-amber-600'
+                  : 'bg-gradient-to-r from-green-500 to-emerald-600'
+            }`}>
+              {statusLabel}
+            </div>
           </div>
-          <div className="px-4 py-2 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-xl font-semibold">
-            Active
+          
+          <div className="space-y-3 mb-6">
+            <div className="flex justify-between text-sm">
+              <span className="text-gray-400">Plan Price</span>
+              <span className="text-white font-semibold">{formattedPrice}</span>
+            </div>
+            <div className="flex justify-between text-sm">
+              <span className="text-gray-400">Payment Method</span>
+              <span className="text-white">{settings.billing.paymentMethod || 'Not set'}</span>
+            </div>
+            <div className="flex justify-between text-sm">
+              <span className="text-gray-400">
+                {activeSub?.cancelAtPeriodEnd ? 'Access Ends' : 'Next Billing'}
+              </span>
+              <span className="text-white">{nextBillingDate}</span>
+            </div>
           </div>
-        </div>
-        
-        <div className="space-y-3 mb-6">
-          <div className="flex justify-between text-sm">
-            <span className="text-gray-400">Monthly Price</span>
-            <span className="text-white font-semibold">
-              {settings.billing.plan === 'free' ? '$0' : 
-               settings.billing.plan === 'basic' ? '$9.99' :
-               settings.billing.plan === 'premium' ? '$15.99' : '$29.99'}
-            </span>
-          </div>
-          <div className="flex justify-between text-sm">
-            <span className="text-gray-400">Payment Method</span>
-            <span className="text-white">{settings.billing.paymentMethod}</span>
-          </div>
-          <div className="flex justify-between text-sm">
-            <span className="text-gray-400">Next Billing</span>
-            <span className="text-white">Feb 15, 2024</span>
+
+          <div className="flex items-center justify-between p-4 bg-slate-800/20 backdrop-blur-sm border border-white/10 rounded-xl opacity-75">
+            <div>
+              <h3 className="text-white font-medium">Auto-Renew</h3>
+              <p className="text-gray-400 text-sm">Managed from Subscription &amp; Billing</p>
+            </div>
+            <button
+              type="button"
+              disabled
+              aria-label="Auto-renew is managed in Subscription & Billing"
+              className={`relative w-14 h-8 rounded-full cursor-not-allowed ${
+                autoRenewEnabled ? 'bg-green-600/70' : 'bg-gray-700'
+              }`}
+            >
+              <div className={`absolute top-1 w-6 h-6 bg-white/80 rounded-full ${
+                autoRenewEnabled ? 'translate-x-7' : 'translate-x-1'
+              }`} />
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center justify-between p-4 bg-slate-800/30 backdrop-blur-sm border border-white/10 rounded-xl">
-          <div>
-            <h3 className="text-white font-medium">Auto-Renew</h3>
-            <p className="text-gray-400 text-sm">Automatically renew subscription</p>
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <button
-            onClick={() => handleSettingChange('billing', 'autoRenew', !settings.billing.autoRenew)}
-            className={`relative w-14 h-8 rounded-full transition-all duration-300 hover:shadow-lg hover:shadow-red-500/25 transform hover:scale-105 ${
-              settings.billing.autoRenew 
-                ? 'bg-gradient-to-r from-red-600 via-red-500 to-orange-600 shadow-lg shadow-red-500/25' 
-                : 'bg-gray-600'
-            }`}
+            type="button"
+            onClick={() => router.push('/pricing')}
+            className="px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-xl font-medium hover:from-blue-700 hover:to-blue-800 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-blue-500/25"
           >
-            <div className={`absolute top-1 w-6 h-6 bg-white rounded-full transition-all duration-300 ${
-              settings.billing.autoRenew 
-                ? 'translate-x-7' 
-                : 'translate-x-1'
-            }`} />
+            Upgrade Plan
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push('/account/subscription')}
+            className="px-6 py-3 bg-gradient-to-r from-gray-600 to-gray-700 text-white rounded-xl font-medium hover:from-gray-700 hover:to-gray-800 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-gray-500/25"
+          >
+            Manage Subscription
           </button>
         </div>
       </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <button className="px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-xl font-medium hover:from-blue-700 hover:to-blue-800 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-blue-500/25">
-          Upgrade Plan
-        </button>
-        <button className="px-6 py-3 bg-gradient-to-r from-gray-600 to-gray-700 text-white rounded-xl font-medium hover:from-gray-700 hover:to-gray-800 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-gray-500/25">
-          Change Payment
-        </button>
-      </div>
-    </div>
-  );
+    );
+  };
 
   const renderHelpSettings = () => (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <button className="px-6 py-4 bg-gradient-to-r from-slate-700 to-slate-800 text-white rounded-xl font-medium hover:from-slate-600 hover:to-slate-700 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-slate-500/25 flex items-center justify-center gap-3">
-          <HelpCircle className="w-5 h-5" />
-          Help Center
-        </button>
-        <button className="px-6 py-4 bg-gradient-to-r from-slate-700 to-slate-800 text-white rounded-xl font-medium hover:from-slate-600 hover:to-slate-700 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-slate-500/25 flex items-center justify-center gap-3">
+        <button
+          type="button"
+          onClick={() => router.push('/account')}
+          className="px-6 py-4 bg-gradient-to-r from-slate-700 to-slate-800 text-white rounded-xl font-medium hover:from-slate-600 hover:to-slate-700 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-slate-500/25 flex items-center justify-center gap-3"
+        >
           <User className="w-5 h-5" />
-          Contact Support
+          Account &amp; Security
         </button>
-        <button className="px-6 py-4 bg-gradient-to-r from-slate-700 to-slate-800 text-white rounded-xl font-medium hover:from-slate-600 hover:to-slate-700 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-slate-500/25 flex items-center justify-center gap-3">
+        <button
+          type="button"
+          onClick={() => router.push('/account/subscription')}
+          className="px-6 py-4 bg-gradient-to-r from-slate-700 to-slate-800 text-white rounded-xl font-medium hover:from-slate-600 hover:to-slate-700 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-slate-500/25 flex items-center justify-center gap-3"
+        >
+          <HelpCircle className="w-5 h-5" />
+          Subscription &amp; Billing
+        </button>
+        <button
+          type="button"
+          onClick={() => router.push('/privacy')}
+          className="px-6 py-4 bg-gradient-to-r from-slate-700 to-slate-800 text-white rounded-xl font-medium hover:from-slate-600 hover:to-slate-700 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-slate-500/25 flex items-center justify-center gap-3"
+        >
           <Shield className="w-5 h-5" />
           Privacy Policy
         </button>
-        <button className="px-6 py-4 bg-gradient-to-r from-slate-700 to-slate-800 text-white rounded-xl font-medium hover:from-slate-600 hover:to-slate-700 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-slate-500/25 flex items-center justify-center gap-3">
+        <button
+          type="button"
+          onClick={() => router.push('/terms')}
+          className="px-6 py-4 bg-gradient-to-r from-slate-700 to-slate-800 text-white rounded-xl font-medium hover:from-slate-600 hover:to-slate-700 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-slate-500/25 flex items-center justify-center gap-3"
+        >
           <Globe className="w-5 h-5" />
           Terms of Service
         </button>
       </div>
 
-      <div className="bg-gradient-to-br from-red-900/30 to-red-800/30 backdrop-blur-xl border border-red-500/20 rounded-2xl p-6">
+      <div className="bg-gradient-to-br from-red-900/20 to-red-800/20 backdrop-blur-xl border border-red-500/20 rounded-2xl p-6">
         <h4 className="text-white font-bold text-xl mb-4">Delete Account</h4>
         <p className="text-gray-300 mb-6">
-          Permanently delete your account and all associated data. This action cannot be undone.
+          Self-service account deletion is not currently available. To revoke active sessions across all devices, use Account &amp; Security.
         </p>
-        <button className="px-6 py-3 bg-gradient-to-r from-red-600 to-red-700 text-white rounded-xl font-medium hover:from-red-700 hover:to-red-800 transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-red-500/25">
+        <button
+          type="button"
+          disabled
+          className="px-6 py-3 bg-red-900/50 text-red-200/60 border border-red-500/20 rounded-xl font-medium cursor-not-allowed"
+        >
           Delete Account
         </button>
       </div>
@@ -526,7 +675,7 @@ const SettingsPage = () => {
               <Shield className="w-6 h-6 text-white" />
             </div>
             <div>
-              <h1 className="text-4xl font-bold text-white mb-2 bg-gradient-to-r from-white via-red-500 to-orange-500 bg-clip-text text-transparent pt-5s">Settings</h1>
+              <h1 className="text-4xl font-bold text-white mb-2 bg-gradient-to-r from-white via-red-500 to-orange-500 bg-clip-text text-transparent pt-5">Settings</h1>
               <p className="text-gray-400 text-lg">Manage your account settings and preferences</p>
             </div>
           </div>
@@ -559,7 +708,11 @@ const SettingsPage = () => {
               )}
 
               <div className="mt-8 pt-8 border-t border-white/10">
-                <button className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-gray-300 hover:bg-red-500/10 hover:text-red-400 transition-all duration-300 transform hover:scale-105">
+                <button
+                  type="button"
+                  onClick={() => signOut({ callbackUrl: "/" })}
+                  className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-gray-300 hover:bg-red-500/10 hover:text-red-400 transition-all duration-300 transform hover:scale-105"
+                >
                   <LogOut className="w-5 h-5" />
                   <span className="font-medium">Sign Out</span>
                 </button>

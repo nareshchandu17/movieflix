@@ -364,10 +364,10 @@ export default function SubscriptionManagePage() {
                 our support.
               </p>
               <Link
-                href="/support"
+                href="/settings"
                 className="flex items-center justify-between text-xs font-bold text-zinc-300 hover:text-white transition-colors py-2 group"
               >
-                Go to Help Center
+                Go to Settings
                 <ExternalLink className="w-3 h-3 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
               </Link>
             </motion.div>

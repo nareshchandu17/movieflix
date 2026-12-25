@@ -78,7 +78,7 @@ export default function OnboardingCard({ onComplete }: OnboardingCardProps) {
           router.push("/");
         }
       } else {
-        toast.error(data.message || "Failed to complete onboarding");
+        toast.error(data.error || data.message || "Failed to complete onboarding");
       }
     } catch (error) {
       console.error("Onboarding submission error:", error);

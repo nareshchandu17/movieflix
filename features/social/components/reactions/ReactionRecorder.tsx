@@ -53,14 +53,38 @@ export function ReactionRecorder({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const movieVideoRef = useRef<HTMLVideoElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const animationFrameRef = useRef<number | null>(null);
+  const recordingStateRef = useRef<RecordingState>('idle');
+  const recordingTimeRef = useRef<number>(0);
+
+  const updateRecordingState = useCallback((nextState: RecordingState) => {
+    recordingStateRef.current = nextState;
+    setRecordingState(nextState);
+  }, []);
+
+  const clearTimers = useCallback(() => {
+    if (countdownIntervalRef.current) {
+      clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (animationFrameRef.current !== null) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+  }, []);
 
   // --- Camera Initialization ---
   const startCamera = useCallback(async () => {
     try {
-      setRecordingState('initializing');
+      updateRecordingState('initializing');
       setError(null);
 
       const constraints = {
@@ -74,60 +98,63 @@ export function ReactionRecorder({
       };
 
       const mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+      streamRef.current = mediaStream;
       setStream(mediaStream);
 
       if (videoRef.current) {
         videoRef.current.srcObject = mediaStream;
       }
 
-      setRecordingState('ready');
+      updateRecordingState('ready');
     } catch (err: any) {
       console.warn("Camera access error:", err);
       setError(err.name === 'NotAllowedError' ? "Camera permission denied" : "Failed to access camera");
-      setRecordingState('error');
+      updateRecordingState('error');
     }
-  }, []);
+  }, [updateRecordingState]);
 
   const stopCamera = useCallback(() => {
-    if (stream) {
-      stream.getTracks().forEach(track => track.stop());
+    clearTimers();
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      mediaRecorderRef.current.onstop = null;
+      mediaRecorderRef.current.stop();
+    }
+    mediaRecorderRef.current = null;
+    const activeStream = streamRef.current;
+    if (activeStream) {
+      activeStream.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
       setStream(null);
     }
-    setRecordingState('idle');
-  }, [stream]);
+    recordingTimeRef.current = 0;
+    setRecordingTime(0);
+    updateRecordingState('idle');
+  }, [clearTimers, updateRecordingState]);
 
-  // --- Recording Logic ---
-  const startRecording = useCallback(() => {
-    if (recordingState !== 'ready') return;
-
-    // Find the movie video element in the player
-    const movieVideo = document.querySelector('.react-player video') as HTMLVideoElement;
-    if (movieVideo) {
-      movieVideoRef.current = movieVideo;
+  const stopRecording = useCallback(() => {
+    if (
+      recordingStateRef.current !== 'recording' ||
+      recordingTimeRef.current < MIN_RECORDING_DURATION
+    ) {
+      return;
     }
 
-    // Start Countdown
-    setRecordingState('countdown');
-    setCountdown(COUNTDOWN_SECONDS);
+    clearTimers();
 
-    const countdownInterval = setInterval(() => {
-      setCountdown(prev => {
-        if (prev <= 1) {
-          clearInterval(countdownInterval);
-          // Actually start MediaRecorder
-          executeStartRecording();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-  }, [recordingState]);
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      mediaRecorderRef.current.stop();
+    }
+  }, [clearTimers]);
 
-  const executeStartRecording = () => {
-    if (!stream || !videoRef.current) return;
+  const executeStartRecording = useCallback(() => {
+    const activeStream = streamRef.current || stream;
+    if (!activeStream || !videoRef.current) return;
 
     try {
+      clearTimers();
       chunksRef.current = [];
+      recordingTimeRef.current = 0;
+      setRecordingTime(0);
       
       // 1. Setup Compositing Canvas
       const canvas = canvasRef.current;
@@ -140,7 +167,12 @@ export function ReactionRecorder({
       canvas.height = 1280;
 
       const drawFrames = () => {
-        if (recordingState !== 'recording' && recordingState !== 'countdown') return;
+        if (
+          recordingStateRef.current !== 'recording' &&
+          mediaRecorderRef.current?.state !== 'recording'
+        ) {
+          return;
+        }
 
         // Clear canvas
         ctx.fillStyle = '#000';
@@ -170,14 +202,11 @@ export function ReactionRecorder({
         animationFrameRef.current = requestAnimationFrame(drawFrames);
       };
 
-      // Start the drawing loop
-      drawFrames();
-
       // 2. Capture Stream from Canvas
       const canvasStream = canvas.captureStream(30); // 30 FPS
       
       // Add audio from webcam to the canvas stream
-      const audioTrack = stream.getAudioTracks()[0];
+      const audioTrack = activeStream.getAudioTracks()[0];
       if (audioTrack) {
         canvasStream.addTrack(audioTrack);
       }
@@ -193,46 +222,67 @@ export function ReactionRecorder({
       };
 
       mediaRecorder.onstop = () => {
-        if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+        clearTimers();
         const blob = new Blob(chunksRef.current, { type: mimeType });
         setRecordedBlob(blob);
         setShowPreview(true);
-        setRecordingState('processing');
+        updateRecordingState('processing');
       };
 
+      updateRecordingState('recording');
+      drawFrames();
       mediaRecorder.start();
-      setRecordingState('recording');
-      setRecordingTime(0);
 
       timerRef.current = setInterval(() => {
-        setRecordingTime(prev => {
-          if (prev >= maxRecordingDuration) {
-            stopRecording();
-            return prev;
-          }
-          return prev + 1;
-        });
+        const nextTime = recordingTimeRef.current + 1;
+        recordingTimeRef.current = nextTime;
+        setRecordingTime(nextTime);
+        if (nextTime >= maxRecordingDuration) {
+          stopRecording();
+        }
       }, 1000);
 
     } catch (err) {
       console.error("Failed to start MediaRecorder:", err);
       toast.error("Recording failed to start");
-      setRecordingState('ready');
+      clearTimers();
+      updateRecordingState('ready');
     }
-  };
+  }, [clearTimers, maxRecordingDuration, stopRecording, stream, updateRecordingState]);
 
-  const stopRecording = useCallback(() => {
-    if (recordingState !== 'recording' || recordingTime < MIN_RECORDING_DURATION) return;
+  // --- Recording Logic ---
+  const startRecording = useCallback(() => {
+    if (recordingStateRef.current !== 'ready') return;
 
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-      mediaRecorderRef.current.stop();
+    // Find the movie video element in the player
+    const movieVideo = document.querySelector('.react-player video') as HTMLVideoElement;
+    if (movieVideo) {
+      movieVideoRef.current = movieVideo;
     }
 
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
+    // Start Countdown
+    updateRecordingState('countdown');
+    setCountdown(COUNTDOWN_SECONDS);
+
+    if (countdownIntervalRef.current) {
+      clearInterval(countdownIntervalRef.current);
     }
-  }, [recordingState, recordingTime]);
+
+    countdownIntervalRef.current = setInterval(() => {
+      setCountdown(prev => {
+        if (prev <= 1) {
+          if (countdownIntervalRef.current) {
+            clearInterval(countdownIntervalRef.current);
+            countdownIntervalRef.current = null;
+          }
+          // Actually start MediaRecorder
+          executeStartRecording();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  }, [executeStartRecording, updateRecordingState]);
 
   // --- Effects ---
   useEffect(() => {
@@ -244,7 +294,7 @@ export function ReactionRecorder({
       setShowPreview(false);
     }
     return () => stopCamera();
-  }, [isOpen]);
+  }, [isOpen, startCamera, stopCamera]);
 
   if (!isOpen) return null;
 

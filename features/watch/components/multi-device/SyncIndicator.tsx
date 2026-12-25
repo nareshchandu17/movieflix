@@ -88,67 +88,87 @@ export default function SyncIndicator({ profileId, contentId, userId, className 
     fetchDevices();
     const pollInterval = setInterval(fetchDevices, 30_000);
 
+    let isMounted = true;
+    let activePusher: any = null;
+    let activeChannel: any = null;
+
     // Try to use Pusher for real-time updates if configured
     if (isPusherAvailable) {
       try {
-        import('pusher-js').then(({ default: Pusher }) => {
-          const pusher = new Pusher(process.env.NEXT_PUBLIC_PUSHER_KEY!, {
-            cluster: process.env.NEXT_PUBLIC_PUSHER_CLUSTER!,
-            channelAuthorization: {
-              endpoint: '/api/pusher/auth',
-              transport: 'ajax',
-              headersProvider: getCsrfHeaders,
-            },
+        import('pusher-js')
+          .then(({ default: Pusher }) => {
+            if (!isMounted) return;
+
+            const pusher = new Pusher(process.env.NEXT_PUBLIC_PUSHER_KEY!, {
+              cluster: process.env.NEXT_PUBLIC_PUSHER_CLUSTER!,
+              channelAuthorization: {
+                endpoint: '/api/pusher/auth',
+                transport: 'ajax',
+                headersProvider: getCsrfHeaders,
+              },
+            });
+            activePusher = pusher;
+
+            const channel = pusher.subscribe(`private-user-${userId}`);
+            activeChannel = channel;
+
+            channel.bind('pusher:subscription_succeeded', () => {
+              if (!isMounted) return;
+              setPusherConnected(true);
+              setSyncStatus(prev => ({ ...prev, isPusherAvailable: true }));
+            });
+
+            channel.bind('pusher:subscription_error', () => {
+              if (!isMounted) return;
+              setPusherConnected(false);
+              setSyncStatus(prev => ({ ...prev, isPusherAvailable: false }));
+            });
+
+            // Listen for sync events
+            channel.bind('sync-progress', () => {
+              if (!isMounted) return;
+              setSyncStatus(prev => ({ ...prev, isSyncing: true, lastSync: Date.now() }));
+              setTimeout(() => {
+                if (isMounted) setSyncStatus(prev => ({ ...prev, isSyncing: false }));
+              }, 1500);
+            });
+
+            channel.bind('sync-watch-progress', () => {
+              if (!isMounted) return;
+              setSyncStatus(prev => ({ ...prev, isSyncing: true, lastSync: Date.now() }));
+              setTimeout(() => {
+                if (isMounted) setSyncStatus(prev => ({ ...prev, isSyncing: false }));
+              }, 1500);
+            });
+
+            channel.bind('device-registered', () => {
+              if (isMounted) fetchDevices();
+            });
+
+            channel.bind('device-revoked', () => {
+              if (isMounted) fetchDevices();
+            });
+          })
+          .catch((err) => {
+            console.warn('Pusher initialization failed, using polling fallback:', err);
           });
-
-          const channel = pusher.subscribe(`private-user-${userId}`);
-
-          channel.bind('pusher:subscription_succeeded', () => {
-            setPusherConnected(true);
-            setSyncStatus(prev => ({ ...prev, isPusherAvailable: true }));
-          });
-
-          channel.bind('pusher:subscription_error', () => {
-            setPusherConnected(false);
-            setSyncStatus(prev => ({ ...prev, isPusherAvailable: false }));
-          });
-
-          // Listen for sync events
-          channel.bind('sync-progress', () => {
-            setSyncStatus(prev => ({ ...prev, isSyncing: true, lastSync: Date.now() }));
-            setTimeout(() => {
-              setSyncStatus(prev => ({ ...prev, isSyncing: false }));
-            }, 1500);
-          });
-
-          channel.bind('sync-watch-progress', () => {
-            setSyncStatus(prev => ({ ...prev, isSyncing: true, lastSync: Date.now() }));
-            setTimeout(() => {
-              setSyncStatus(prev => ({ ...prev, isSyncing: false }));
-            }, 1500);
-          });
-
-          channel.bind('device-registered', () => {
-            fetchDevices();
-          });
-
-          channel.bind('device-revoked', () => {
-            fetchDevices();
-          });
-
-          // Cleanup
-          return () => {
-            channel.unbind_all();
-            pusher.unsubscribe(`private-user-${userId}`);
-            setPusherConnected(false);
-          };
-        });
       } catch (err) {
         console.warn('Pusher initialization failed, using polling fallback:', err);
       }
     }
 
-    return () => clearInterval(pollInterval);
+    return () => {
+      isMounted = false;
+      clearInterval(pollInterval);
+      if (activeChannel) {
+        activeChannel.unbind_all();
+      }
+      if (activePusher) {
+        activePusher.unsubscribe(`private-user-${userId}`);
+        activePusher.disconnect();
+      }
+      setPusherConnected(false);
+    };
   }, [userId, fetchDevices, checkPusherAvailability]);
 
   const formatTimeAgo = (timestamp: number): string => {

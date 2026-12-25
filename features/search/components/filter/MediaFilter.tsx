@@ -68,7 +68,8 @@ const MediaFilter = ({
           throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         }
         const genresData = await response.json();
-        setGenres(genresData.genres || []);
+        const genresList = genresData?.data?.genres ?? genresData?.genres ?? [];
+        setGenres(Array.isArray(genresList) ? genresList : []);
       } catch (error) {
         console.error("Failed to fetch genres:", error);
         setGenres([]); // Ensure genres is always an array

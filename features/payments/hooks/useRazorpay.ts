@@ -142,7 +142,6 @@ export function useRazorpay({
             description: `${orderData.planName} Plan — ${
               billingCycle === "monthly" ? "Monthly" : "Annual"
             }`,
-            image: "/logo.png",
             order_id: orderData.orderId,
             prefill: orderData.prefill,
             theme: {
@@ -196,7 +195,7 @@ export function useRazorpay({
                 const message = err.message || "Payment verification failed";
                 setError(message);
                 onError?.(message);
-                reject(err);
+                resolve();
               }
             },
           };

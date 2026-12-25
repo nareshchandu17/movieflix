@@ -192,9 +192,6 @@ export const WatchPartyHeader = ({
   const [copied, setCopied] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const controllerName = delegatedControllerId
-    ? (delegatedControllerName ?? "Delegated")
-    : (hostName ?? "Host");
   const controllerLabel = delegatedControllerId ? "Delegated controller" : "Host";
 
   const handleCopyRoomCode = async () => {

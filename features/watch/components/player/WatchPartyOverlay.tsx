@@ -38,9 +38,13 @@ export function WatchPartyOverlay({ roomId }: { roomId?: string }) {
 
       <div className="w-[1px] h-6 bg-white/20 mx-1" />
 
-      <button className="text-white hover:bg-white/10 p-2 rounded-full transition-colors relative">
+      <button
+        type="button"
+        aria-label="Toggle watch party chat"
+        onClick={() => window.dispatchEvent(new CustomEvent('player:toggle-chat'))}
+        className="text-white hover:bg-white/10 p-2 rounded-full transition-colors relative"
+      >
         <MessageSquare className="w-5 h-5 text-white/90" />
-        <span className="absolute top-1 right-1 w-2 h-2 bg-red-600 rounded-full" />
       </button>
     </motion.div>
   );

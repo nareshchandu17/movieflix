@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Play, Volume2, MessageCircle, Send, Bookmark, Music, MoreVertical } from 'lucide-react';
+import { Play, Volume2, Send, Music } from 'lucide-react';
+import { toast } from 'sonner';
 import { ReactionActions } from './ReactionActions';
 import { useSession } from 'next-auth/react';
 import { getCsrfHeaders } from '@/lib/csrf-client';
@@ -13,6 +14,7 @@ interface Reaction {
   videoUrl: string;
   thumbnailUrl: string;
   caption?: string;
+  userName?: string;
   likes: number;
   views: number;
 }
@@ -61,17 +63,8 @@ export function ReactionCard({ reaction, isActive }: ReactionCardProps) {
          
          {/* Video Container (left side) */}
          <div className="flex-1 bg-zinc-950 rounded-[24px] overflow-hidden relative shadow-2xl border border-zinc-800">
-            {/* Top UI Bars (simulated Instagram lines) */}
-            <div className="absolute top-4 left-0 right-0 flex justify-center gap-1.5 px-6 z-20">
-               <div className="h-[3px] w-8 bg-white rounded-full"></div>
-               <div className="h-[3px] w-8 bg-white/30 rounded-full"></div>
-               <div className="h-[3px] w-8 bg-white/30 rounded-full"></div>
-               <div className="h-[3px] w-8 bg-white/30 rounded-full"></div>
-               <div className="h-[3px] w-8 bg-white/30 rounded-full"></div>
-            </div>
-            
             {/* Audio icon */}
-            <div className="absolute top-8 right-4 z-20">
+            <div className="absolute top-6 right-4 z-20">
                <Volume2 className="w-5 h-5 text-white drop-shadow-md" />
             </div>
 
@@ -96,19 +89,19 @@ export function ReactionCard({ reaction, isActive }: ReactionCardProps) {
               {/* User Info */}
               <div className="flex items-center gap-3 mb-4">
                  <div className="w-8 h-8 rounded-full bg-zinc-800 overflow-hidden flex items-center justify-center border border-zinc-600">
-                    <span className="text-xs font-bold text-white">R</span>
+                    <span className="text-xs font-bold text-white">
+                      {(reaction.userName || 'V').charAt(0).toUpperCase()}
+                    </span>
                  </div>
-                 <span className="text-white font-semibold text-sm">Fan reaction</span>
+                 <span className="text-white font-semibold text-sm">
+                   {reaction.userName || 'Viewer'}
+                 </span>
               </div>
 
               {/* Meta Info */}
               <div className="space-y-1 mb-4 text-xs text-zinc-300">
                  <p className="flex items-center gap-2">🎬 Movie ID: {reaction.movieId}</p>
                  <p className="flex items-center gap-2">👁 Views: {reaction.views}</p>
-                 <div className="flex items-center justify-between">
-                   <p className="flex items-center gap-2">🎵 Community clip</p>
-                   <MoreVertical className="w-4 h-4 text-white" />
-                 </div>
               </div>
               
               <Link href={`/movie/${reaction.movieId}`}>
@@ -125,24 +118,23 @@ export function ReactionCard({ reaction, isActive }: ReactionCardProps) {
             <ReactionActions reactionId={reaction._id} initialLikes={reaction.likes} initialViews={reaction.views} />
 
             <div className="flex flex-col items-center mt-6">
-               <div className="p-3 rounded-full mb-1 hover:bg-white/10 transition-colors">
-                  <MessageCircle className="w-7 h-7 text-white" />
-               </div>
-               <span className="text-white text-xs font-semibold drop-shadow-md">{reaction.views}</span>
-            </div>
-
-            <div className="flex flex-col items-center mt-6">
-               <div className="p-3 rounded-full mb-1 hover:bg-white/10 transition-colors">
+               <button
+                 type="button"
+                 aria-label="Share reaction"
+                 onClick={async () => {
+                   const url = `${window.location.origin}/movie/${reaction.movieId}/reactions`;
+                   try {
+                     await navigator.clipboard.writeText(url);
+                     toast.success('Reaction link copied!');
+                   } catch {
+                     toast.error('Failed to copy link');
+                   }
+                 }}
+                 className="p-3 rounded-full mb-1 hover:bg-white/10 transition-colors"
+               >
                   <Send className="w-7 h-7 text-white" />
-               </div>
-               <span className="text-white text-xs font-semibold drop-shadow-md">0</span>
-            </div>
-
-            <div className="flex flex-col items-center mt-6">
-               <div className="p-3 rounded-full mb-1 hover:bg-white/10 transition-colors">
-                  <Bookmark className="w-7 h-7 text-white" />
-               </div>
-               <span className="text-white text-xs font-semibold drop-shadow-md">0</span>
+               </button>
+               <span className="text-white text-[10px] font-semibold drop-shadow-md">Share</span>
             </div>
 
             {/* Music disc */}

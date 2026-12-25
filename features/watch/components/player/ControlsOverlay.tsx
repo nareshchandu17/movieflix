@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerState } from '@/features/watch/hooks/usePlayerState';
 import { PlaybackControls } from './PlaybackControls';
@@ -5,19 +6,25 @@ import { VolumeControl } from './VolumeControl';
 import { ProgressBar } from './ProgressBar';
 import { TimeDisplay } from './TimeDisplay';
 import { QualityBadge } from './QualityBadge';
-import { SubtitlesPanel } from './SubtitlesPanel';
-import { Settings, Maximize, Minimize, Captions, Layers, Video } from 'lucide-react';
+import { Settings, Maximize, Minimize, Captions, Layers } from 'lucide-react';
 
 export function ControlsOverlay({ isWatchParty }: { isWatchParty?: boolean }) {
-  const { controlsVisible, activePanel, togglePanel, isFullscreen, setIsFullscreen, setReactionMode } = usePlayerState();
+  const { controlsVisible, activePanel, togglePanel, isFullscreen, setIsFullscreen } = usePlayerState();
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    syncFullscreen();
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, [setIsFullscreen]);
 
   const handleFullscreenToggle = () => {
-    if (!isFullscreen) {
+    if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch(() => {});
-      setIsFullscreen(true);
     } else {
       document.exitFullscreen().catch(() => {});
-      setIsFullscreen(false);
     }
   };
 
@@ -55,33 +62,33 @@ export function ControlsOverlay({ isWatchParty }: { isWatchParty?: boolean }) {
                 5.1
               </div>
 
-              <button 
-                onClick={() => togglePanel('episodes')}
-                className={`text-white transition-all transform hover:scale-110 active:scale-95 ${activePanel === 'episodes' ? 'scale-110 text-white' : 'text-white/80'}`}
-                aria-label="Episodes"
-              >
-                <Layers className="w-6 h-6" />
-              </button>
-              
-              {/* Episodes Tooltip */}
-              <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-50">
-                <div className="bg-black/90 text-white px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap shadow-xl">
-                  Episodes
+              <div className="relative group">
+                <button 
+                  onClick={() => togglePanel('episodes')}
+                  className={`text-white transition-all transform hover:scale-110 active:scale-95 ${activePanel === 'episodes' ? 'scale-110 text-white' : 'text-white/80'}`}
+                  aria-label="Episodes"
+                >
+                  <Layers className="w-6 h-6" />
+                </button>
+                <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-50">
+                  <div className="bg-black/90 text-white px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap shadow-xl">
+                    Episodes
+                  </div>
                 </div>
               </div>
 
-              <button 
-                onClick={() => togglePanel('subtitles')}
-                className={`text-white transition-all transform hover:scale-110 active:scale-95 ${activePanel === 'subtitles' ? 'scale-110 text-white' : 'text-white/80'}`}
-                aria-label="Subtitles"
-              >
-                <Captions className="w-6 h-6" />
-              </button>
-              
-              {/* CC Tooltip */}
-              <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-50">
-                <div className="bg-black/90 text-white px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap shadow-xl">
-                  Subtitles
+              <div className="relative group">
+                <button 
+                  onClick={() => togglePanel('subtitles')}
+                  className={`text-white transition-all transform hover:scale-110 active:scale-95 ${activePanel === 'subtitles' ? 'scale-110 text-white' : 'text-white/80'}`}
+                  aria-label="Subtitles"
+                >
+                  <Captions className="w-6 h-6" />
+                </button>
+                <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-50">
+                  <div className="bg-black/90 text-white px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap shadow-xl">
+                    Subtitles
+                  </div>
                 </div>
               </div>
               
@@ -100,26 +107,6 @@ export function ControlsOverlay({ isWatchParty }: { isWatchParty?: boolean }) {
               >
                 {isFullscreen ? <Minimize className="w-5 h-5" strokeWidth={2.5} /> : <Maximize className="w-5 h-5" strokeWidth={2.5} />}
               </button>
-
-              {/* Record Reaction Button - Hidden in Watch Party */}
-              {!isWatchParty && (
-                <div className="relative group">
-                  <button
-                    onClick={() => setReactionMode(true)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-red-600/90 text-white text-xs font-bold uppercase tracking-wider rounded-md border border-white/20 hover:border-red-500 transition-all shadow-md group ml-1"
-                  >
-                    <Video className="w-4 h-4 text-white/80 group-hover:text-white" />
-                    <span className="hidden sm:inline">React</span>
-                  </button>
-                  
-                  {/* Tooltip */}
-                  <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-50">
-                    <div className="bg-black/90 text-white px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap shadow-xl">
-                      🎥 Record your reaction & share the moment
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
 
           </div>

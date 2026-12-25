@@ -1,5 +1,6 @@
 import { Metadata } from "next";
 import ActressDetailPage from "@/features/movie/components/actresses/ActressDetailPage";
+import { api } from "@/lib/api";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -17,7 +18,18 @@ export const metadata: Metadata = {
 
 export default async function ActressDetailPageRoute({ params }: PageProps) {
   const { id } = await params;
-  // In a real app, you'd fetch the actress name by ID
-  // For now, we'll pass the ID as the name
-  return <ActressDetailPage actressName={id} />;
+  let actressName = decodeURIComponent(id);
+
+  if (/^\d+$/.test(id)) {
+    try {
+      const person = await api.getPersonDetails(Number(id));
+      if (person?.name) {
+        actressName = person.name;
+      }
+    } catch {
+      // Fall back to raw id string if TMDB lookup fails
+    }
+  }
+
+  return <ActressDetailPage actressName={actressName} />;
 }

@@ -111,12 +111,14 @@ function PaymentSuccessContent() {
               Active
             </span>
           </div>
-          <div className="flex justify-between">
-            <span className="text-zinc-400 text-sm">Payment ID</span>
-            <span className="text-zinc-300 text-sm font-mono uppercase">
-              {searchParams?.get("paymentId")?.substring(0, 16) || "PAY-REF-XXXXX"}
-            </span>
-          </div>
+          {searchParams?.get("paymentId") && (
+            <div className="flex justify-between">
+              <span className="text-zinc-400 text-sm">Payment ID</span>
+              <span className="text-zinc-300 text-sm font-mono uppercase">
+                {searchParams.get("paymentId")?.substring(0, 16)}
+              </span>
+            </div>
+          )}
         </div>
 
         <button
