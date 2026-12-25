@@ -333,6 +333,8 @@ export async function proxy(req: NextRequest) {
     }
 
     // ── 2. Rate limiting ────────────────────────────────────
+    const isApiRoute = pathname.startsWith("/api");
+
     const isNextAuthReadRoute =
       req.method === "GET" &&
       (pathname.startsWith("/api/auth/session") ||
@@ -345,9 +347,13 @@ export async function proxy(req: NextRequest) {
         pathname.includes("/login") ||
         pathname.includes("/password"));
 
-    const rateLimit = await (isAuthSensitivePath
-      ? authRateLimiter(`${clientIp}:${pathname}`)
-      : generalRateLimiter(clientIp));
+    // Keep page navigations and HTML 404 responses out of the shared API
+    // quota. Auth-sensitive paths retain their stricter dedicated limiter.
+    const rateLimit = isAuthSensitivePath
+      ? await authRateLimiter(`${clientIp}:${pathname}`)
+      : isApiRoute
+        ? await generalRateLimiter(clientIp)
+        : { limited: false, retryAfter: 0 };
 
     if (rateLimit.limited) {
       return applySecurityHeaders(
@@ -372,7 +378,6 @@ export async function proxy(req: NextRequest) {
     const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
 
     const isAuthPage = pathname.startsWith("/login");
-    const isApiRoute = pathname.startsWith("/api");
 
     // Reject revoked or incomplete JWTs immediately (defense in depth alongside
     // server-side DB validation in NextAuth's jwt callback).
