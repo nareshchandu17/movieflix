@@ -195,17 +195,6 @@ const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
     fetchMovieData();
   }, [id]);
 
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (isDropdownOpen && !(event.target as Element).closest('.dropdown-container')) {
-        setIsDropdownOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isDropdownOpen]);
-
   const generateScenes = (genres: string[], movieTitle: string): Array<{url: string, title: string, duration: string, description: string, videoId: string, thumbnail: string}> => {
     // Enhanced YouTube video database with production-ready content
     const sceneDatabase: { [key: string]: Array<{url: string, title: string, duration: string, description: string, videoId: string, thumbnail: string, relevance: number}> } = {
