@@ -90,6 +90,18 @@ function matchFilter(doc: any, filter: Record<string, any>): boolean {
       if (exists !== v.$exists) return false;
       continue;
     }
+    if (v && typeof v === 'object' && '$ne' in v) {
+      if (dv instanceof mongoose.Types.ObjectId || v.$ne instanceof mongoose.Types.ObjectId) {
+        if (String(dv) === String(v.$ne)) return false;
+      } else if (dv === v.$ne) {
+        return false;
+      }
+      continue;
+    }
+    if (v && typeof v === 'object' && '$gt' in v) {
+      if (dv == null || !(dv > v.$gt)) return false;
+      continue;
+    }
     if (dv instanceof mongoose.Types.ObjectId || v instanceof mongoose.Types.ObjectId) {
       if (String(dv) !== String(v)) return false;
     } else if (dv !== v) {

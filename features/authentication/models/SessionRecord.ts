@@ -84,6 +84,18 @@ const SessionRecordSchema = new Schema<ISessionRecord>(
 
 SessionRecordSchema.index({ userId: 1, isActive: 1, status: 1 });
 SessionRecordSchema.index({ userId: 1, deviceId: 1, isActive: 1 });
+// Enforce at most one active session per (userId, deviceId) atomically in MongoDB
+SessionRecordSchema.index(
+  { userId: 1, deviceId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      isActive: true,
+      status: "active",
+      deviceId: { $type: "string" },
+    },
+  }
+);
 
 const SessionRecord: Model<ISessionRecord> =
   (mongoose.models.SessionRecord as Model<ISessionRecord>) ||

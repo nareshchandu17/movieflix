@@ -94,6 +94,98 @@ async function recordLoginActivity(params: {
   }
 }
 
+export async function isDeviceBoundToAnotherActiveSession(params: {
+  userId: string;
+  sessionId: string;
+  deviceId: string;
+}): Promise<boolean> {
+  const deviceId = sanitizeDeviceId(params.deviceId);
+  if (
+    !params.userId ||
+    !mongoose.Types.ObjectId.isValid(params.userId) ||
+    !params.sessionId ||
+    !deviceId
+  ) {
+    return false;
+  }
+
+  await connectDB();
+
+  const existing = await SessionRecord.findOne({
+    userId: new mongoose.Types.ObjectId(params.userId),
+    deviceId,
+    sessionId: { $ne: params.sessionId },
+    isActive: true,
+    status: "active",
+    expiresAt: { $gt: new Date() },
+  })
+    .select("_id")
+    .lean();
+
+  return Boolean(existing);
+}
+
+export async function resolveVerifiedDeviceId(params: {
+  userId: string;
+  sessionId: unknown;
+  requestedDeviceId?: unknown;
+}): Promise<
+  | { ok: true; deviceId: string }
+  | { ok: false; status: 401 | 403; error: string }
+> {
+  const { userId, sessionId } = params;
+  const requestedDeviceId = sanitizeDeviceId(params.requestedDeviceId);
+
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+    return { ok: false, status: 401, error: "UNAUTHORIZED" };
+  }
+
+  if (typeof sessionId !== "string" || !sessionId.trim()) {
+    return { ok: false, status: 401, error: "UNAUTHORIZED" };
+  }
+
+  await connectDB();
+
+  const userObjectId = new mongoose.Types.ObjectId(userId);
+  const sessionRecord = (await SessionRecord.findOne({
+    sessionId,
+    userId: userObjectId,
+    isActive: true,
+    status: "active",
+    expiresAt: { $gt: new Date() },
+  })
+    .select("deviceId")
+    .lean()) as { deviceId?: string | null } | null;
+
+  if (!sessionRecord) {
+    return { ok: false, status: 401, error: "UNAUTHORIZED" };
+  }
+
+  const boundDeviceId = sanitizeDeviceId(sessionRecord.deviceId);
+  if (!boundDeviceId) {
+    // Fail closed: never fall back to an arbitrary client-supplied deviceId.
+    return { ok: false, status: 403, error: "DEVICE_BINDING_REQUIRED" };
+  }
+
+  if (requestedDeviceId && requestedDeviceId !== boundDeviceId) {
+    return { ok: false, status: 403, error: "DEVICE_MISMATCH" };
+  }
+
+  const registeredDevice = await Device.findOne({
+    userId: userObjectId,
+    deviceId: boundDeviceId,
+    isActive: true,
+  })
+    .select("_id")
+    .lean();
+
+  if (!registeredDevice) {
+    return { ok: false, status: 403, error: "DEVICE_NOT_REGISTERED" };
+  }
+
+  return { ok: true, deviceId: boundDeviceId };
+}
+
 export async function bindDeviceToSession(params: {
   userId: string;
   sessionId: string;
@@ -112,21 +204,40 @@ export async function bindDeviceToSession(params: {
 
   await connectDB();
 
-  return await SessionRecord.findOneAndUpdate(
-    {
-      sessionId,
-      userId: new mongoose.Types.ObjectId(userId),
-      isActive: true,
-      status: "active",
-    },
-    {
-      $set: {
-        deviceId,
-        lastVerifiedAt: new Date(),
+  // Do not allow another active session to claim a deviceId already bound to a different active session.
+  const conflict = await isDeviceBoundToAnotherActiveSession({
+    userId,
+    sessionId,
+    deviceId,
+  });
+  if (conflict) {
+    return null;
+  }
+
+  try {
+    return await SessionRecord.findOneAndUpdate(
+      {
+        sessionId,
+        userId: new mongoose.Types.ObjectId(userId),
+        isActive: true,
+        status: "active",
+        expiresAt: { $gt: new Date() },
       },
-    },
-    { returnDocument: "after" }
-  );
+      {
+        $set: {
+          deviceId,
+          lastVerifiedAt: new Date(),
+        },
+      },
+      { returnDocument: "after" }
+    );
+  } catch (err: any) {
+    // Partial unique index violation means another active session already holds this deviceId.
+    if (err?.code === 11000) {
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function createSessionRecord(input: CreateSessionInput) {

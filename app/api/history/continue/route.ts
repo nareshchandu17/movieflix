@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
 
     // Build query for continue watching
     const query: any = {
-      profileId,
+      profileId: profile._id,
       progress: { $gt: 0 }, // Only show items with actual progress
     };
 

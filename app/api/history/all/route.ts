@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
     const sortBy = searchParams.get('sortBy') || 'lastWatchedAt';
 
     // Build query
-    const query: any = { profileId };
+    const query: any = { profileId: profile._id };
     if (contentType) {
       query.contentType = contentType;
     }
@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
     ]);
 
     // Compute stats
-    const allItems = await WatchHistory.find({ profileId }).lean();
+    const allItems = await WatchHistory.find({ profileId: profile._id }).lean();
     const totalWatchTime = allItems.reduce((sum: number, item: any) => sum + (item.watchTime || 0), 0);
     const completedCount = allItems.filter((item: any) => item.completed).length;
     const inProgressCount = allItems.filter((item: any) => !item.completed && item.progress > 0).length;
@@ -151,7 +151,7 @@ export async function DELETE(req: NextRequest) {
     const contentId = searchParams.get('contentId');
     const olderThan = searchParams.get('olderThan');
 
-    const query: any = { profileId };
+    const query: any = { profileId: profile._id };
     if (contentId) query.contentId = contentId;
     if (olderThan) {
       query.lastWatchedAt = { $lt: new Date(Date.now() - parseInt(olderThan) * 1000) };

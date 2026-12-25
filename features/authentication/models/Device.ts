@@ -175,11 +175,10 @@ DeviceSchema.statics.registerDevice = async function(this: IDeviceModel, userId:
 }) {
   const { deviceId, deviceName, deviceType, deviceDetails } = deviceInfo;
   
-  // Check if device already exists for this user
+  // Check if device already exists for this user (including previously deactivated devices)
   const existingDevice = await this.findOne({ 
     userId, 
     deviceId,
-    isActive: true 
   });
   
   if (existingDevice) {

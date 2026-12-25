@@ -3,10 +3,8 @@ import { getServerSession } from "next-auth";
 import { getToken } from "next-auth/jwt";
 import { authOptions } from "@/features/authentication/services/auth";
 import User from "@/features/authentication/models/User";
-import Device from "@/features/authentication/models/Device";
-import SessionRecord from "@/features/authentication/models/SessionRecord";
 import { ActiveStream } from "@/features/history/models/ActiveStream";
-import { sanitizeDeviceId } from "@/features/authentication/services/session";
+import { resolveVerifiedDeviceId } from "@/features/authentication/services/session";
 import connectDB from "@/lib/db";
 
 export async function POST(req: NextRequest) {
@@ -17,7 +15,6 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}));
-    const requestedDeviceId = sanitizeDeviceId(body?.deviceId);
 
     await connectDB();
 
@@ -31,70 +28,88 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "SUBSCRIPTION_REQUIRED" }, { status: 403 });
     }
 
-    // 2. Verify trusted device identity via SessionRecord and registered Device ownership
+    // 2. Strictly require a server-bound deviceId on the caller's active SessionRecord.
     const token = await getToken({
       req,
       secret: process.env.NEXTAUTH_SECRET,
     });
-    const sessionId = typeof token?.sessionId === "string" ? token.sessionId : null;
-
-    let sessionBoundDeviceId: string | null = null;
-    if (sessionId) {
-      const sessionRecord = (await SessionRecord.findOne({
-        sessionId,
-        userId: user._id,
-        isActive: true,
-      })
-        .select("deviceId")
-        .lean()) as any;
-      if (sessionRecord?.deviceId) {
-        sessionBoundDeviceId = sanitizeDeviceId(sessionRecord.deviceId);
-      }
-    }
-
-    // Reject spoofed device IDs that conflict with the session's server-bound device
-    if (
-      sessionBoundDeviceId &&
-      requestedDeviceId &&
-      requestedDeviceId !== sessionBoundDeviceId
-    ) {
-      return NextResponse.json({ error: "DEVICE_MISMATCH" }, { status: 403 });
-    }
-
-    const verifiedDeviceId = sessionBoundDeviceId || requestedDeviceId;
-    if (!verifiedDeviceId) {
-      return NextResponse.json({ error: "DEVICE_REQUIRED" }, { status: 400 });
-    }
-
-    const registeredDevice = await Device.findOne({
-      userId: user._id,
-      deviceId: verifiedDeviceId,
-      isActive: true,
-    })
-      .select("_id deviceId")
-      .lean();
-
-    if (!registeredDevice) {
-      return NextResponse.json({ error: "DEVICE_NOT_REGISTERED" }, { status: 403 });
-    }
-
-    // 3. Concurrent Stream Check (scoped to verified server-side device ownership)
-    const activeThreshold = new Date(Date.now() - 60000); // 60 sec
-    const activeStreamsCount = await ActiveStream.countDocuments({
-      userId: user._id,
-      lastHeartbeat: { $gt: activeThreshold },
+    const deviceCheck = await resolveVerifiedDeviceId({
+      userId: session.user.id,
+      sessionId: token?.sessionId,
+      requestedDeviceId: body?.deviceId,
     });
+
+    if (!deviceCheck.ok) {
+      return NextResponse.json(
+        { error: deviceCheck.error },
+        { status: deviceCheck.status }
+      );
+    }
+
+    const verifiedDeviceId = deviceCheck.deviceId;
+
+    // 3. Concurrent Stream Check (scoped to verified session-bound device, race-safe)
+    const userIdStr = user._id.toString();
+    const now = new Date();
+    const activeThreshold = new Date(now.getTime() - 60000); // 60 sec
 
     const limits = { mobile: 1, basic: 2, premium: 4 };
     const maxStreams = (limits as any)[user.subscription] || 0;
+    if (maxStreams <= 0) {
+      return NextResponse.json({ error: "STREAM_LIMIT_EXCEEDED" }, { status: 429 });
+    }
 
-    if (activeStreamsCount >= maxStreams) {
-      const existing = await ActiveStream.findOne({
-        userId: user._id,
-        deviceId: verifiedDeviceId,
+    const existing = await ActiveStream.findOne({
+      userId: userIdStr,
+      deviceId: verifiedDeviceId,
+      lastHeartbeat: { $gt: activeThreshold },
+    })
+      .select("_id")
+      .lean();
+
+    if (existing) {
+      // Legitimate re-entry for an already-active verified device
+      await ActiveStream.updateOne(
+        { _id: existing._id },
+        { $set: { lastHeartbeat: now } }
+      );
+    } else {
+      // Claim a candidate stream slot, then deterministically enforce maxStreams
+      // using (startedAt, _id) ordering so concurrent requests cannot both win.
+      try {
+        await ActiveStream.findOneAndUpdate(
+          { userId: userIdStr, deviceId: verifiedDeviceId },
+          {
+            $set: { lastHeartbeat: now },
+            $setOnInsert: { startedAt: now },
+          },
+          { upsert: true, new: true }
+        );
+      } catch (upsertErr: any) {
+        if (upsertErr?.code !== 11000) throw upsertErr;
+        await ActiveStream.updateOne(
+          { userId: userIdStr, deviceId: verifiedDeviceId },
+          { $set: { lastHeartbeat: now } }
+        );
+      }
+
+      const activeStreams = (await ActiveStream.find({
+        userId: userIdStr,
         lastHeartbeat: { $gt: activeThreshold },
-      });
-      if (!existing) {
+      })
+        .sort({ startedAt: 1, _id: 1 })
+        .select("deviceId")
+        .lean()) as Array<{ deviceId: string }>;
+
+      const winners = new Set(
+        activeStreams.slice(0, maxStreams).map((s) => s.deviceId)
+      );
+
+      if (!winners.has(verifiedDeviceId)) {
+        await ActiveStream.deleteOne({
+          userId: userIdStr,
+          deviceId: verifiedDeviceId,
+        });
         return NextResponse.json({ error: "STREAM_LIMIT_EXCEEDED" }, { status: 429 });
       }
     }
@@ -102,13 +117,6 @@ export async function POST(req: NextRequest) {
     // 4. Resolution Mapping
     const resolutions = { mobile: "480p", basic: "1080p", premium: "4K" };
     const allowedResolution = (resolutions as any)[user.subscription] || "480p";
-
-    // 5. Register/Update Stream under the verified deviceId
-    await ActiveStream.findOneAndUpdate(
-      { userId: user._id, deviceId: verifiedDeviceId },
-      { lastHeartbeat: new Date() },
-      { upsert: true }
-    );
 
     return NextResponse.json({
       success: true,

@@ -5,7 +5,9 @@ import { authOptions } from "@/features/authentication/services/auth";
 import Device from "@/features/authentication/models/Device";
 import {
   bindDeviceToSession,
+  isDeviceBoundToAnotherActiveSession,
   revokeDeviceSession,
+  sanitizeDeviceId,
 } from "@/features/authentication/services/session";
 import connectDB from "@/lib/db";
 import { triggerUserEvent } from "@/lib/pusher/server";
@@ -65,14 +67,49 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
 
-    const { deviceId, deviceName, deviceType = "web", browser, os, location } = await req.json();
+    const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+    const sessionId = typeof token?.sessionId === "string" ? token.sessionId : null;
+    if (!sessionId) {
+      return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    }
+
+    const { deviceId: rawDeviceId, deviceName, deviceType = "web", browser, os, location } = await req.json();
+    const deviceId = sanitizeDeviceId(rawDeviceId);
 
     if (!deviceId) {
-      return NextResponse.json({ error: "deviceId is required" }, { status: 400 });
+      return NextResponse.json({ error: "Valid deviceId is required" }, { status: 400 });
+    }
+
+    await connectDB();
+
+    // Prevent claiming a deviceId owned by another user account.
+    const foreignDevice = await Device.findOne({
+      deviceId,
+      userId: { $ne: session.user.id },
+    })
+      .select("_id")
+      .lean();
+    if (foreignDevice) {
+      return NextResponse.json(
+        { error: "DEVICE_ID_CONFLICT" },
+        { status: 409 }
+      );
+    }
+
+    // Prevent another active session from claiming an already-bound device identity.
+    const activeConflict = await isDeviceBoundToAnotherActiveSession({
+      userId: session.user.id,
+      sessionId,
+      deviceId,
+    });
+    if (activeConflict) {
+      return NextResponse.json(
+        { error: "DEVICE_ALREADY_BOUND_TO_ACTIVE_SESSION" },
+        { status: 409 }
+      );
     }
 
     await (Device as any).registerDevice(session.user.id, {
@@ -83,15 +120,16 @@ export async function POST(req: NextRequest) {
       location,
     });
 
-    // Bind the authenticated user's active SessionRecord to this deviceId server-side
-    // (reads the HttpOnly JWT cookie; sessionId is never exposed to the browser).
-    const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
-    if (token?.sessionId && typeof token.sessionId === "string") {
-      await bindDeviceToSession({
-        userId: session.user.id,
-        sessionId: token.sessionId,
-        deviceId,
-      });
+    const bound = await bindDeviceToSession({
+      userId: session.user.id,
+      sessionId,
+      deviceId,
+    });
+    if (!bound) {
+      return NextResponse.json(
+        { error: "DEVICE_ALREADY_BOUND_TO_ACTIVE_SESSION" },
+        { status: 409 }
+      );
     }
 
     // Notify other devices that a new device was registered
@@ -139,7 +177,7 @@ export async function PATCH(req: NextRequest) {
     }
 
     await (Device as any).updateOne(
-      { deviceId },
+      { deviceId, userId: session.user.id, isActive: true },
       {
         lastActiveAt: new Date(),
         lastSeenAt: new Date(),

@@ -76,13 +76,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    await connectDB();
-
     // Server-authoritative conflict resolution:
     // Only update if the new progress is greater than the existing progress
     // (prevents a device from "rewinding" another device's progress unintentionally).
     // Exception: if the new progress is 0 (start over), allow it.
-    const existing = await WatchHistory.findOne({ profileId, contentId });
+    const existing = await WatchHistory.findOne({ profileId: profile._id, contentId });
 
     if (existing && progressNum > 0 && progressNum < existing.progress) {
       // Another device has progressed further — don't overwrite
@@ -100,17 +98,18 @@ export async function POST(req: NextRequest) {
     const completed = durationNum > 0 && progressNum >= durationNum * 0.9;
 
     const updated = await WatchHistory.findOneAndUpdate(
-      { profileId, contentId },
+      { profileId: profile._id, contentId },
       {
-        userId: session.user.id,
-        contentType: contentType || 'movie',
-        progress: progressNum,
-        duration: durationNum,
-        completed,
-        lastWatchedAt: new Date(),
-        deviceId: deviceId || 'unknown',
-        device: device || 'web',
-        quality: quality || 'auto',
+        $set: {
+          contentType: contentType || 'movie',
+          progress: progressNum,
+          duration: durationNum,
+          completed,
+          lastWatchedAt: new Date(),
+          deviceId: deviceId || 'unknown',
+          device: device || 'web',
+          quality: quality || 'auto',
+        },
       },
       { new: true, upsert: true, runValidators: true }
     );
@@ -198,7 +197,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const item = await WatchHistory.findOne({ profileId, contentId }).lean();
+    const item = await WatchHistory.findOne({ profileId: profile._id, contentId }).lean();
 
     return NextResponse.json({
       success: true,
