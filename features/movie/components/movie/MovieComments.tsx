@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { MessageCircle, Reply, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Reply, ThumbsDown, ThumbsUp } from "lucide-react";
 import { getCsrfHeaders } from "@/lib/csrf-client";
 
 type ReactionType = "like" | "dislike";
@@ -213,7 +213,9 @@ const MovieComments: React.FC<MovieCommentsProps> = ({
         throw new Error("The server returned an invalid comment response.");
       }
 
-      setComments((current) => [createdComment, ...current]);
+      setComments((current) =>
+        sort === "oldest" ? [...current, createdComment] : [createdComment, ...current]
+      );
       setNewComment("");
     } catch (error) {
       setErrorMessage(getErrorMessage(error, "Failed to post comment."));
@@ -458,22 +460,12 @@ const MovieComments: React.FC<MovieCommentsProps> = ({
                       aria-expanded={expandedCommentIds.includes(comment.id)}
                       className="flex items-center gap-1.5 text-xs text-gray-400 transition-colors hover:text-white"
                     >
-                      <MessageCircle className="h-4 w-4" />
+                      <Reply className="h-4 w-4" />
                       {expandedCommentIds.includes(comment.id)
                         ? "Hide replies"
-                        : comment.replyCount + " " + (comment.replyCount === 1 ? "reply" : "replies")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!expandedCommentIds.includes(comment.id)) {
-                          void handleToggleReplies(comment.id);
-                        }
-                      }}
-                      className="flex items-center gap-1.5 text-xs text-gray-400 transition-colors hover:text-white"
-                    >
-                      <Reply className="h-4 w-4" />
-                      Reply
+                        : comment.replyCount > 0
+                          ? "View " + comment.replyCount + (comment.replyCount === 1 ? " reply" : " replies")
+                          : "Reply"}
                     </button>
                   </div>
 
@@ -527,6 +519,28 @@ const MovieComments: React.FC<MovieCommentsProps> = ({
                                 <p className="whitespace-pre-wrap break-words text-sm text-gray-400">
                                   {reply.text}
                                 </p>
+                                <div className="mt-2 flex items-center gap-3">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleReaction(reply.id, "like")}
+                                    disabled={pendingReactionIds.includes(reply.id)}
+                                    aria-pressed={reply.isLiked}
+                                    className={"flex items-center gap-1 text-[11px] transition-colors disabled:opacity-50 " + (reply.isLiked ? "text-blue-400" : "text-gray-500 hover:text-white")}
+                                  >
+                                    <ThumbsUp className="h-3.5 w-3.5" />
+                                    <span>{reply.likes}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleReaction(reply.id, "dislike")}
+                                    disabled={pendingReactionIds.includes(reply.id)}
+                                    aria-pressed={reply.isDisliked}
+                                    className={"flex items-center gap-1 text-[11px] transition-colors disabled:opacity-50 " + (reply.isDisliked ? "text-red-400" : "text-gray-500 hover:text-white")}
+                                  >
+                                    <ThumbsDown className="h-3.5 w-3.5" />
+                                    <span>{reply.dislikes}</span>
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           ))}
