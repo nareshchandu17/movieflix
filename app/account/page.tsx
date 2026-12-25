@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useSession, signOut } from "next-auth/react";
 import { getCsrfHeaders } from "@/lib/csrf-client";
+import { getDeviceId } from "@/lib/device-identity";
 import { useRouter } from "next/navigation";
 import { 
   Loader2,
@@ -185,7 +186,9 @@ const AccountPage = () => {
   const fetchSecurityData = async () => {
     try {
       setSecurityLoading(true);
-      const res = await fetch('/api/account/devices');
+      const res = await fetch('/api/account/devices', {
+        headers: { "x-device-id": getDeviceId() },
+      });
       if (res.ok) {
         const data = await res.json();
         setSecurityData(data.data);
@@ -204,6 +207,7 @@ const AccountPage = () => {
         method: 'DELETE',
         headers: {
           'Content-Type': 'application/json',
+          'x-device-id': getDeviceId(),
           ...getCsrfHeaders()
         },
         body: JSON.stringify({ deviceId })
