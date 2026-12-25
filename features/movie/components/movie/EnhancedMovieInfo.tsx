@@ -2,7 +2,9 @@
 import React, { useEffect, useState } from "react";
 import { TMDBMovieDetail, TMDBMovie, TMDBCast } from "@/lib/types";
 import { api } from "@/lib/api";
-import { Play, Share2, Download, Plus, ChevronLeft, ChevronRight, Star, Calendar, Clock, Globe, Heart, Zap, Clapperboard, Info, Coins, Bot, Moon, RotateCcw, LayoutGrid } from "lucide-react";
+import { Play, Share2, Download, Check, Plus, ChevronLeft, ChevronRight, Star, Calendar, Clock, Globe, Heart, Zap, Clapperboard, Info, Coins, Bot, Moon, RotateCcw, LayoutGrid } from "lucide-react";
+import { useOfflineDownloads } from "@/hooks/useOfflineDownloads";
+import { computeAllocatedMB, formatQuotaMB } from "@/lib/offline-downloads-db";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -22,6 +24,25 @@ const getDeterministicValue = (seed: number, salt: number) =>
 
 const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
   const router = useRouter();
+  const { isDownloaded, getActiveDownload, startDownload } = useOfflineDownloads();
+  const movieAlreadyDownloaded = isDownloaded(id);
+  const activeOfflineTask = getActiveDownload(id);
+  const [showDownloadMenu, setShowDownloadMenu] = useState(false);
+  const downloadMenuRef = React.useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showDownloadMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        downloadMenuRef.current &&
+        !downloadMenuRef.current.contains(e.target as Node)
+      ) {
+        setShowDownloadMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [showDownloadMenu]);
   const [movieData, setMovieData] = useState<TMDBMovieDetail | null>(null);
   const [cast, setCast] = useState<TMDBCast[]>([]);
   const [similarMovies, setSimilarMovies] = useState<TMDBMovie[]>([]);
@@ -980,13 +1001,97 @@ const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
                       </span>
                     </div>
                     
-                    <div className="relative group">
-                      <button className="p-3 bg-[rgba(255,255,255,0.1)] backdrop-blur-md border border-white/20 hover:bg-[rgba(255,255,255,0.2)] rounded-full transition-all duration-300">
-                        <Download className="w-5 h-5" />
+                    <div className="relative group" ref={downloadMenuRef}>
+                      <button
+                        onClick={() => {
+                          if (!movieData) return;
+                          if (movieAlreadyDownloaded || activeOfflineTask) {
+                            router.push("/downloads");
+                            return;
+                          }
+                          setShowDownloadMenu((prev) => !prev);
+                        }}
+                        aria-label={
+                          movieAlreadyDownloaded
+                            ? "Downloaded — view in Downloads"
+                            : activeOfflineTask
+                              ? `Downloading ${activeOfflineTask.progress}%`
+                              : "Choose download quality"
+                        }
+                        aria-expanded={showDownloadMenu}
+                        className={`p-3 backdrop-blur-md border rounded-full transition-all duration-300 flex items-center justify-center min-w-[46px] min-h-[46px] ${
+                          movieAlreadyDownloaded
+                            ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300 hover:bg-emerald-500/30"
+                            : activeOfflineTask
+                              ? "bg-red-500/20 border-red-400/50 text-white hover:bg-red-500/30"
+                              : "bg-[rgba(255,255,255,0.1)] border-white/20 hover:bg-[rgba(255,255,255,0.2)]"
+                        }`}
+                      >
+                        {movieAlreadyDownloaded ? (
+                          <Check className="w-5 h-5" />
+                        ) : activeOfflineTask ? (
+                          <span className="text-[11px] font-bold tabular-nums">
+                            {activeOfflineTask.progress}%
+                          </span>
+                        ) : (
+                          <Download className="w-5 h-5" />
+                        )}
                       </button>
-                      <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 bg-gray-800 text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
-                        Download
-                      </span>
+
+                      {!showDownloadMenu && (
+                        <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 bg-gray-800 text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                          {movieAlreadyDownloaded
+                            ? "Downloaded • Open /downloads"
+                            : activeOfflineTask
+                              ? `Downloading ${activeOfflineTask.progress}% • View`
+                              : "Download (Choose Quality)"}
+                        </span>
+                      )}
+
+                      {showDownloadMenu && movieData && (
+                        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 w-56 rounded-xl bg-[#16161f]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-2 z-50">
+                          <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                            Select Quality
+                          </div>
+                          {(["720p", "1080p"] as const).map((quality) => {
+                            const sizeMB = computeAllocatedMB(movieData.runtime, quality);
+                            return (
+                              <button
+                                key={quality}
+                                type="button"
+                                onClick={() => {
+                                  setShowDownloadMenu(false);
+                                  const releaseYear = movieData.release_date
+                                    ? new Date(movieData.release_date).getFullYear()
+                                    : null;
+                                  void startDownload({
+                                    movieId: id,
+                                    title: movieData.title,
+                                    posterPath: movieData.poster_path || null,
+                                    releaseYear:
+                                      releaseYear && Number.isFinite(releaseYear)
+                                        ? releaseYear
+                                        : null,
+                                    runtime: movieData.runtime || null,
+                                    quality,
+                                  });
+                                }}
+                                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg hover:bg-white/10 text-left transition-colors"
+                              >
+                                <div>
+                                  <div className="text-xs font-semibold text-white">
+                                    {quality === "1080p" ? "1080p HD" : "720p Standard"}
+                                  </div>
+                                  <div className="text-[11px] text-neutral-400">
+                                    ~{formatQuotaMB(sizeMB)}
+                                  </div>
+                                </div>
+                                <Download className="w-3.5 h-3.5 text-neutral-400" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                     
                     {/* Watchlist Button */}

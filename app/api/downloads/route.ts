@@ -74,6 +74,81 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
 
+    // Lightweight metadata-only sync for browser IndexedDB offline downloads (zero video bytes).
+    if (body.mode === "offline-meta") {
+      const movieId = typeof body.movieId === "string" ? body.movieId.trim() : "";
+      const title = typeof body.title === "string" ? body.title.trim().slice(0, 300) : "";
+      const allocatedMB = Number(body.allocatedMB);
+      const previewSizeBytes = Number(body.previewSizeBytes ?? 0);
+
+      if (
+        !movieId ||
+        movieId.length > 64 ||
+        !title ||
+        !Number.isFinite(allocatedMB) ||
+        allocatedMB < 450 ||
+        allocatedMB > 1850
+      ) {
+        return NextResponse.json(
+          { error: "Valid movieId, title, and allocatedMB are required" },
+          { status: 400 }
+        );
+      }
+
+      await connectDB();
+
+      const contentKey = `movie:${movieId}`;
+      const posterPath = typeof body.posterPath === "string" ? body.posterPath.slice(0, 500) : "";
+      const posterUrl = posterPath
+        ? posterPath.startsWith("http")
+          ? posterPath
+          : `https://image.tmdb.org/t/p/w500${posterPath}`
+        : "";
+      const completedAt =
+        typeof body.downloadedAt === "string" && !Number.isNaN(Date.parse(body.downloadedAt))
+          ? new Date(body.downloadedAt)
+          : new Date();
+      const releaseYear =
+        typeof body.releaseYear === "number" && Number.isInteger(body.releaseYear)
+          ? body.releaseYear
+          : undefined;
+
+      const doc = await Download.findOneAndUpdate(
+        { userId, contentKey, sourceType: "remote" },
+        {
+          $set: {
+            contentType: "movie",
+            contentId: movieId,
+            contentKey,
+            title,
+            posterUrl,
+            year: releaseYear,
+            quality: "Offline Preview",
+            status: "COMPLETED",
+            sourceType: "remote",
+            sourceUrl: "",
+            localSourcePath: "",
+            fileName: "offline-preview.mp4",
+            mimeType: "video/mp4",
+            storagePath: "",
+            tempPath: "",
+            expectedBytes: Math.round(allocatedMB * 1024 * 1024),
+            downloadedBytes: Number.isFinite(previewSizeBytes) && previewSizeBytes >= 0 ? Math.round(previewSizeBytes) : 0,
+            progress: 100,
+            speedBps: 0,
+            etaSeconds: 0,
+            completedAt,
+          },
+        },
+        { upsert: true, new: true }
+      ).lean();
+
+      return NextResponse.json(
+        { success: true, created: true, download: serializeDownload(doc) },
+        { status: 201 }
+      );
+    }
+
     const { contentType, contentId, title } = body;
     if (
       !["movie", "series", "episode"].includes(contentType) ||
@@ -116,5 +191,37 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("[downloads] POST error:", error);
     return NextResponse.json({ error: "Failed to create download" }, { status: 500 });
+  }
+}
+
+// DELETE /api/downloads?movieId=XXX — remove lightweight offline metadata record for the authenticated user
+export async function DELETE(request: NextRequest) {
+  try {
+    const userId = await requireUser();
+    if (!userId) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(request.url);
+    const movieId = (searchParams.get("movieId") || "").trim();
+    if (!movieId || movieId.length > 64) {
+      return NextResponse.json({ error: "Valid movieId query parameter is required" }, { status: 400 });
+    }
+
+    await connectDB();
+
+    const result = await Download.deleteMany({
+      userId,
+      contentKey: `movie:${movieId}`,
+      sourceType: "remote",
+    });
+
+    return NextResponse.json({
+      success: true,
+      deletedCount: result.deletedCount || 0,
+    });
+  } catch (error) {
+    console.error("[downloads] DELETE error:", error);
+    return NextResponse.json({ error: "Failed to delete download metadata" }, { status: 500 });
   }
 }
