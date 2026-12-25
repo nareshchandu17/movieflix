@@ -57,7 +57,7 @@ const nextConfig = {
 
   turbopack: {
     root: __dirname,
-  },
+  }, 
 
   compiler: {
     removeConsole: process.env.NODE_ENV === "production" ? {
@@ -100,7 +100,9 @@ const nextConfig = {
         ],
       },
     ];
-  },
+  }, 
+
+
 };
 
 module.exports = nextConfig;
