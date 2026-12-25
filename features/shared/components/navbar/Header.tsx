@@ -83,7 +83,6 @@ const Header = () => {
             {[
               { href: "/movie", label: "Movies" },
               { href: "/series", label: "Series" },
-              { href: "/ai-mood", label: "AI Mood" },
               { href: "/new-popular", label: "New & Popular" },
               { href: "/my-list", label: "My List" },
               { href: "/scenes", label: "Scenes" },

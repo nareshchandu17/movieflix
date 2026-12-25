@@ -8,7 +8,6 @@ import {
   Home, 
   Film, 
   Tv, 
-  Brain, 
   Flame, 
   Star, 
   Clapperboard, 
@@ -34,7 +33,6 @@ const sections = [
   {
     title: "DISCOVERY",
     items: [
-      { id: "mood", label: "AI Mood", icon: Brain, href: "/ai-mood" },
       { id: "popular", label: "New & Popular", icon: Flame, href: "/new-popular" },
       { id: "mylist", label: "My List", icon: Star, href: "/my-list" },
       { id: "scenes", label: "Scenes", icon: Clapperboard, href: "/scenes" },

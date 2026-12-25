@@ -1,27 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/features/authentication/services/auth";
-import { UserDevice } from "@/features/authentication/models/UserDevice";
-import connectDB from "@/lib/db";
+import { revokeDeviceSession } from "@/features/authentication/services/session";
 
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
     const session = await getServerSession(authOptions);
-    if (!session?.user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    }
 
-    const { deviceId } = await req.json();
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 });
+    }
 
-    // Remove the device record
-    await UserDevice.findOneAndDelete({ deviceId, userId: session.user.id });
+    const deviceId =
+      body && typeof body === "object" && "deviceId" in body
+        ? (body as { deviceId?: unknown }).deviceId
+        : undefined;
 
-    // Note: To truly invalidate a NextAuth session, you would typically 
-    // need to store a "denylist" of deviceIds in Redis or the DB 
-    // that the JWT callback checks against. For this minimal logic,
-    // we simply remove the tracking record.
+    if (typeof deviceId !== "string" || !deviceId.trim()) {
+      return NextResponse.json({ error: "deviceId is required" }, { status: 400 });
+    }
 
-    return NextResponse.json({ success: true });
+    const result = await revokeDeviceSession({
+      userId: session.user.id,
+      deviceId: deviceId.trim(),
+    });
+
+    if (!result.revoked) {
+      return NextResponse.json(
+        { error: "Device or session not found" },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      revokedSessions: result.revokedSessions,
+    });
   } catch (err) {
+    console.error("POST /api/devices/logout error:", err);
     return NextResponse.json({ error: "SERVER_ERROR" }, { status: 500 });
   }
 }

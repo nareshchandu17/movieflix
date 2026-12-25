@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/features/authentication/services/auth";
 import Device from "@/features/authentication/models/Device";
+import { revokeDeviceSession } from "@/features/authentication/services/session";
 import connectDB from "@/lib/db";
 import { triggerUserEvent } from "@/lib/pusher/server";
 
@@ -103,8 +104,11 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    const result = await (Device as any).deactivateDevice(session.user.id, deviceId);
-    if (!result) {
+    const revocation = await revokeDeviceSession({
+      userId: session.user.id,
+      deviceId,
+    });
+    if (!revocation.revoked) {
       return NextResponse.json(
         { error: "Device not found or already inactive" },
         { status: 404 }

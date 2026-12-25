@@ -1,92 +1,102 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
+import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
 import { authOptions } from '@/features/authentication/services/auth';
 import connectDB from '@/lib/db';
-import bcrypt from 'bcryptjs';
 import User from '@/features/authentication/models/User';
-import AccountSettings from '@/features/authentication/models/AccountSettings';
-import { NotificationService } from '@/lib/services/NotificationService';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function PUT(request: NextRequest) {
   try {
-    await connectDB();
     const session = await getServerSession(authOptions);
-    
-    if (!session?.user?.id) {
+    const sessionUserId = session?.user?.id;
+
+    if (!sessionUserId || typeof sessionUserId !== 'string' || !mongoose.Types.ObjectId.isValid(sessionUserId)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { currentPassword, newEmail } = await request.json();
+    await connectDB();
 
-    if (!currentPassword || !newEmail) {
+    const user = (await User.findById(sessionUserId)
+      .select('_id email googleId password isActive')
+      .lean()) as {
+      _id: mongoose.Types.ObjectId;
+      email?: string;
+      googleId?: string;
+      password?: string | null;
+      isActive?: boolean;
+    } | null;
+
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (user.isActive === false) {
+      return NextResponse.json({ error: 'Account is inactive' }, { status: 403 });
+    }
+
+    // Google OAuth login email is authoritative and immutable through this endpoint.
+    // Accounts without a local password must never bypass verification.
+    if (Boolean(user.googleId) || !user.password) {
+      return NextResponse.json(
+        {
+          error:
+            'Your login email is managed by Google and cannot be changed here. Update your email in your Google Account and sign in again to sync it.',
+        },
+        { status: 403 }
+      );
+    }
+
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    }
+
+    const currentPassword =
+      body && typeof body === 'object' && 'currentPassword' in body
+        ? (body as { currentPassword?: unknown }).currentPassword
+        : undefined;
+    const rawNewEmail =
+      body && typeof body === 'object' && 'newEmail' in body
+        ? (body as { newEmail?: unknown }).newEmail
+        : undefined;
+
+    if (typeof currentPassword !== 'string' || !currentPassword || typeof rawNewEmail !== 'string' || !rawNewEmail) {
       return NextResponse.json(
         { error: 'Current password and new email are required' },
         { status: 400 }
       );
     }
 
-    // Basic email validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(newEmail)) {
+    const newEmail = rawNewEmail.trim().toLowerCase();
+    if (!EMAIL_REGEX.test(newEmail)) {
       return NextResponse.json(
         { error: 'Invalid email format' },
         { status: 400 }
       );
     }
 
-    // 1. Verify User exists and check password
-    const user = await User.findById(session.user.id);
-    if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 });
-    }
-
-    // If user has a password (not social login), verify it
-    if (user.password) {
-      const isValidPassword = await bcrypt.compare(currentPassword, user.password);
-      if (!isValidPassword) {
-        return NextResponse.json(
-          { error: 'Current password is incorrect' },
-          { status: 400 }
-        );
-      }
-    }
-
-    // 2. Check if new email is already taken
-    const existingUser = await User.findOne({ email: newEmail });
-    if (existingUser && existingUser._id.toString() !== session.user.id) {
+    // Verify local password before allowing any email-change workflow
+    const isValidPassword = await bcrypt.compare(currentPassword, user.password);
+    if (!isValidPassword) {
       return NextResponse.json(
-        { error: 'Email is already in use by another account' },
+        { error: 'Current password is incorrect' },
         { status: 400 }
       );
     }
 
-    // 3. Update User model
-    await User.findByIdAndUpdate(session.user.id, {
-      email: newEmail,
-      updatedAt: new Date()
-    });
-
-    // 4. Update AccountSettings profile
-    await AccountSettings.findOneAndUpdate(
-      { userId: session.user.id },
-      { 
-        'profile.email': newEmail,
-        updatedAt: new Date()
+    // Do not change User.email without verified ownership of the new address.
+    return NextResponse.json(
+      {
+        error:
+          'Direct email changes are disabled until ownership of the new email address is verified.',
       },
-      { upsert: true }
+      { status: 403 }
     );
-    
-    // 5. Send security notification
-    await NotificationService.sendSecurityAlert(
-      session.user.id,
-      "Email Updated",
-      `Your account email has been successfully changed to ${newEmail}.`
-    );
-
-    return NextResponse.json({ 
-      success: true, 
-      message: 'Email updated successfully' 
-    });
   } catch (error) {
     console.error('Error updating email:', error);
     return NextResponse.json(

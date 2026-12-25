@@ -54,4 +54,10 @@ const CollectionSchema = new mongoose.Schema({
 // Index for better query performance
 CollectionSchema.index({ userId: 1, createdAt: -1 });
 
+// Guarantee at most one default Watchlist collection per user
+CollectionSchema.index(
+  { userId: 1, isDefault: 1 },
+  { unique: true, partialFilterExpression: { isDefault: true } }
+);
+
 export default mongoose.models.Collection || mongoose.model("Collection", CollectionSchema);

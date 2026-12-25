@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useSession } from "next-auth/react";
+import { useSession, signOut } from "next-auth/react";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 import { useRouter } from "next/navigation";
 import { 
   Loader2,
@@ -141,7 +142,10 @@ const AccountPage = () => {
       if (type === 'email') {
         res = await fetch('/api/account/email', {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...getCsrfHeaders()
+          },
           body: JSON.stringify({ currentPassword: formData.currentPassword, newEmail: formData.email })
         });
       } else if (type === 'password') {
@@ -205,12 +209,18 @@ const AccountPage = () => {
       setIsSubmitting(true);
       const res = await fetch('/api/account/devices', {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getCsrfHeaders()
+        },
         body: JSON.stringify({ deviceId })
       });
       if (res.ok) {
         toast.success("Device removed");
         fetchSecurityData();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error || "Failed to remove device");
       }
     } catch (error) {
       toast.error("Failed to remove device");
@@ -220,14 +230,22 @@ const AccountPage = () => {
   };
 
   const signOutAllDevices = async () => {
-    if (!confirm("Are you sure you want to sign out of all devices? This will include current session if implemented strictly.")) return;
+    if (!confirm("Are you sure you want to sign out of all devices? This will sign out your current session as well.")) return;
     try {
       setIsSubmitting(true);
-      const res = await fetch('/api/account/signout-all', { method: 'DELETE' });
+      const res = await fetch('/api/account/signout-all', {
+        method: 'DELETE',
+        headers: {
+          ...getCsrfHeaders()
+        }
+      });
       if (res.ok) {
         toast.success('Signed out from all devices');
-        fetchAccountData();
         setModalType(null);
+        await signOut({ callbackUrl: '/' });
+      } else {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error || 'Failed to sign out from all devices');
       }
     } catch (error) {
       toast.error('Action failed');

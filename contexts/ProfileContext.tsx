@@ -5,6 +5,7 @@ import Cookies from 'js-cookie';
 import type { Profile, CreateProfilePayload } from '@/types/profiles';
 import { toast } from 'sonner';
 import { useProfileLoading } from './ProfileLoadingContext';
+import { getCsrfHeaders } from '@/lib/csrf-client';
 
 interface UserPreferences {
     watchlist: number[];
@@ -134,7 +135,7 @@ export const ProfileProvider = ({ children }: { children: React.ReactNode }) => 
         try {
             const res = await fetch("/api/profiles/select", {
                 method: "PATCH",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
                 body: JSON.stringify({ profileId: profile.profileId }),
             });
             if (!res.ok) throw new Error(res.status === 401 ? "Please sign in" : "Failed to select profile");
@@ -172,7 +173,7 @@ export const ProfileProvider = ({ children }: { children: React.ReactNode }) => 
         try {
             const res = await fetch("/api/profiles/create", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
                 body: JSON.stringify(payload),
             });
             const data = await res.json();
@@ -193,7 +194,7 @@ export const ProfileProvider = ({ children }: { children: React.ReactNode }) => 
         try {
             const res = await fetch(`/api/profiles/${profileId}`, {
                 method: "PATCH",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", ...getCsrfHeaders() },
                 body: JSON.stringify(data),
             });
             const result = await res.json();
@@ -210,13 +211,13 @@ export const ProfileProvider = ({ children }: { children: React.ReactNode }) => 
 
     const deleteProfile = useCallback(async (profileId: string) => {
         try {
-            const res = await fetch(`/api/profiles/${profileId}`, { method: "DELETE" });
+            const res = await fetch(`/api/profiles/${profileId}`, { method: "DELETE", headers: { ...getCsrfHeaders() } });
             const result = await res.json();
             if (result.success) {
                 setProfiles(prev => prev.filter(p => p.profileId !== profileId));
                 if (activeProfile?.profileId === profileId) {
                     // Clear from backend (source of truth)
-                    await fetch("/api/profiles/active", { method: "DELETE" });
+                    await fetch("/api/profiles/active", { method: "DELETE", headers: { ...getCsrfHeaders() } });
                     setActiveProfile(null);
                     // Cookie is automatically cleared by the API
                 }
@@ -228,7 +229,10 @@ export const ProfileProvider = ({ children }: { children: React.ReactNode }) => 
 
     const switchProfile = useCallback(async () => {
         try {
-            const res = await fetch("/api/profiles/switch", { method: "POST" });
+            const res = await fetch("/api/profiles/switch", {
+                method: "POST",
+                headers: { ...getCsrfHeaders() },
+            });
             const result = await res.json();
             if (result.success) {
                 setActiveProfile(null);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from 'react';
+import { getCsrfHeaders } from '@/lib/csrf-client';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Shield, 
@@ -92,7 +93,10 @@ export default function ParentalControls({ onClose, onSave }: ParentalControlsPr
     try {
       const response = await fetch('/api/profiles/settings', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getCsrfHeaders(),
+        },
         body: JSON.stringify({
           section: 'parentalControls',
           data: settings
@@ -124,7 +128,10 @@ export default function ParentalControls({ onClose, onSave }: ParentalControlsPr
     try {
       const response = await fetch('/api/profiles/settings', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getCsrfHeaders(),
+        },
         body: JSON.stringify({
           section: 'parentalControls',
           data: {

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { User, Bell, Shield, Palette, Globe, CreditCard, HelpCircle, LogOut, Save, X } from "lucide-react";
 import { toast } from "sonner";
+import { getCsrfHeaders } from "@/lib/csrf-client";
 
 interface UserSettings {
   profile: {
@@ -47,10 +48,10 @@ const SettingsPage = () => {
   
   const [settings, setSettings] = useState<UserSettings>({
     profile: {
-      firstName: "John",
-      lastName: "Doe",
-      email: "john.doe@example.com",
-      phone: "+1 234 567 8900",
+      firstName: "",
+      lastName: "",
+      email: "",
+      phone: "",
       avatar: ""
     },
     notifications: {
@@ -74,9 +75,9 @@ const SettingsPage = () => {
       quality: "high"
     },
     billing: {
-      plan: "premium",
-      autoRenew: true,
-      paymentMethod: "•••• 4242"
+      plan: "free",
+      autoRenew: false,
+      paymentMethod: ""
     }
   });
 
@@ -110,19 +111,26 @@ const SettingsPage = () => {
     try {
       const response = await fetch('/api/settings', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getCsrfHeaders()
+        },
         body: JSON.stringify(settings)
       });
 
       if (!response.ok) {
-        throw new Error('Failed to save settings');
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || 'Failed to save settings');
       }
 
       const data = await response.json();
+      if (data.settings) {
+        setSettings(data.settings);
+      }
       setHasChanges(false);
       toast.success("Settings saved successfully!");
     } catch (error) {
-      toast.error("Failed to save settings. Please try again.");
+      toast.error(error instanceof Error ? error.message : "Failed to save settings. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -131,19 +139,23 @@ const SettingsPage = () => {
   const resetSettings = async () => {
     try {
       const response = await fetch('/api/settings', {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: {
+          ...getCsrfHeaders()
+        }
       });
 
       if (!response.ok) {
-        throw new Error('Failed to reset settings');
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || 'Failed to reset settings');
       }
 
       const data = await response.json();
       setSettings(data.settings);
-      setHasChanges(true);
+      setHasChanges(false);
       toast.info("Settings reset to defaults");
     } catch (error) {
-      toast.error("Failed to reset settings. Please try again.");
+      toast.error(error instanceof Error ? error.message : "Failed to reset settings. Please try again.");
     }
   };
 
@@ -152,12 +164,19 @@ const SettingsPage = () => {
     const loadSettings = async () => {
       try {
         const response = await fetch('/api/settings');
+        if (response.status === 401) {
+          toast.error('Please sign in to view your settings.');
+          return;
+        }
         if (response.ok) {
           const data = await response.json();
           setSettings(data.settings);
+        } else {
+          toast.error('Failed to load settings.');
         }
       } catch (error) {
         console.error('Failed to load settings:', error);
+        toast.error('Failed to load settings.');
       }
     };
 
@@ -206,9 +225,10 @@ const SettingsPage = () => {
         <input
           type="email"
           value={settings.profile.email}
-          onChange={(e) => handleSettingChange('profile', 'email', e.target.value)}
-          className="w-full px-4 py-3 bg-slate-800/50 backdrop-blur-sm border border-white/10 rounded-xl text-white focus:border-blue-500 focus:outline-none focus:bg-slate-800/70 transition-all"
+          readOnly
+          className="w-full px-4 py-3 bg-slate-800/30 backdrop-blur-sm border border-white/10 rounded-xl text-gray-400 cursor-not-allowed focus:outline-none transition-all"
         />
+        <p className="text-gray-500 text-xs mt-1.5">Email is managed by your Google account.</p>
       </div>
 
       <div>

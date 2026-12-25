@@ -12,8 +12,15 @@ export default function OnboardingPage() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    router.push("/");
-  }, [router]);
+    if (status === "loading") return;
+
+    if (status === "unauthenticated" || session?.user?.onboardingCompleted) {
+      router.replace("/");
+      return;
+    }
+
+    setIsLoading(false);
+  }, [status, session, router]);
 
   if (status === "loading" || isLoading) {
     return (
@@ -46,7 +53,7 @@ export default function OnboardingPage() {
             transition={{ duration: 0.5, ease: "easeInOut" }}
             className="w-full max-w-2xl"
           >
-            <OnboardingCard />
+            <OnboardingCard onComplete={() => router.replace("/")} />
           </motion.div>
         </AnimatePresence>
       </div>

@@ -70,6 +70,9 @@ const nextConfig = {
       {
         source: '/(.*)',
         headers: [
+          // Note: Content-Security-Policy is emitted exclusively by proxy.ts
+          // to avoid duplicate/conflicting CSP headers. Only static non-CSP
+          // headers are set here as a belt-and-suspenders fallback.
           {
             key: 'X-Content-Type-Options',
             value: 'nosniff',
@@ -93,10 +96,6 @@ const nextConfig = {
           {
             key: 'Permissions-Policy',
             value: 'camera=(), microphone=(), geolocation=()',
-          },
-          {
-            key: 'Content-Security-Policy',
-            value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js.stripe.com https://checkout.razorpay.com https://va.vercel-scripts.com https://js.pusher.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://image.tmdb.org https://images.unsplash.com https://i.ytimg.com https://res.cloudinary.com https://lh3.googleusercontent.com https://i.pravatar.cc; connect-src 'self' https://api.themoviedb.org https://sockjs.pusher.com https://*.pusher.com wss://ws-*.pusher.com wss://*.pusher.com https://api.razorpay.com https://vitals.vercel-insights.com; frame-src 'self' https://www.youtube.com https://js.stripe.com https://api.razorpay.com;",
           },
         ],
       },

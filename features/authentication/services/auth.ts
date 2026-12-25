@@ -6,27 +6,67 @@
 
 import NextAuth from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
+import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import User from "@/features/authentication/models/User";
 import Collection from "@/features/history/models/Collection";
+import {
+  createSessionRecord,
+  normalizeSessionVersion,
+  validateSession,
+} from "@/features/authentication/services/session";
 import type { AuthOptions } from "next-auth";
 
 import CredentialsProvider from "next-auth/providers/credentials";
+
+const isProduction = process.env.NODE_ENV === "production";
+const isTestEnv = process.env.NODE_ENV === "test";
+const testCredentialsFlagEnabled =
+  process.env.ENABLE_TEST_CREDENTIALS_PROVIDER === "true";
+const csrfBypassFlagEnabled = process.env.DISABLE_CSRF_FOR_TESTING === "true";
+
+if (isProduction && (testCredentialsFlagEnabled || csrfBypassFlagEnabled)) {
+  throw new Error(
+    "Unsafe authentication configuration: test credentials provider and CSRF bypass flags are forbidden when NODE_ENV === 'production'."
+  );
+}
+
+// Strict unconditional guard: test Credentials provider is NEVER registered in production
+// and is completely decoupled from DISABLE_CSRF_FOR_TESTING.
+export const isTestCredentialsProviderEnabled =
+  !isProduction && isTestEnv && testCredentialsFlagEnabled;
+
+// Idempotently ensure the user has a default Watchlist collection.
+async function ensureDefaultWatchlist(
+  userId: unknown,
+  dbSession?: mongoose.ClientSession
+) {
+  await Collection.findOneAndUpdate(
+    { userId, isDefault: true },
+    {
+      $setOnInsert: {
+        userId,
+        name: "Watchlist",
+        icon: "📺",
+        description: "Your personal watchlist",
+        isDefault: true,
+      },
+    },
+    {
+      upsert: true,
+      returnDocument: "after",
+      ...(dbSession ? { session: dbSession } : {}),
+    }
+  );
+}
 
 export const authOptions: AuthOptions = {
   providers: [
     GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID!,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-      authorization: {
-        params: {
-          prompt: "consent",
-          access_type: "offline",
-          response_type: "code",
-        },
-      },
     }),
-    ...(process.env.DISABLE_CSRF_FOR_TESTING === 'true'
+    ...(isTestCredentialsProviderEnabled
       ? [
           CredentialsProvider({
             name: "Credentials",
@@ -35,28 +75,41 @@ export const authOptions: AuthOptions = {
               password: { label: "Password", type: "password" },
             },
             async authorize(credentials) {
-              await connectDB();
-              let role = "user";
-              if (credentials?.email === "admin@example.com") {
-                role = "admin";
-              } else if (!credentials?.email) {
+              if (!isTestCredentialsProviderEnabled || !credentials?.email) {
                 return null;
               }
-              
-              let existingUser = await User.findOne({ email: credentials.email });
-              if (!existingUser) {
-                 existingUser = await User.create({
-                   googleId: "test-oauth-" + Date.now(),
-                   name: role === "admin" ? "Admin" : "Test User",
-                   email: credentials.email,
-                   role: role,
-                   onboardingCompleted: true,
-                 });
-              } else if (existingUser.role !== role) {
-                 existingUser.role = role;
-                 await existingUser.save();
+
+              await connectDB();
+
+              const email = credentials.email.trim().toLowerCase();
+              let existingUser = await User.findOne({ email });
+
+              // Never allow test credentials to sign into or mutate a real user account.
+              if (
+                existingUser &&
+                typeof existingUser.googleId === "string" &&
+                !existingUser.googleId.startsWith("test-credentials-")
+              ) {
+                return null;
               }
-              return { id: existingUser._id.toString(), email: existingUser.email, name: existingUser.name, role: existingUser.role, onboardingCompleted: existingUser.onboardingCompleted };
+
+              if (!existingUser) {
+                existingUser = await User.create({
+                  googleId: `test-credentials-${Date.now()}`,
+                  name: "Test User",
+                  email,
+                  role: "user",
+                  onboardingCompleted: true,
+                });
+              }
+
+              return {
+                id: existingUser._id.toString(),
+                email: existingUser.email,
+                name: existingUser.name,
+                role: "user",
+                onboardingCompleted: existingUser.onboardingCompleted,
+              };
             },
           }),
         ]
@@ -81,41 +134,188 @@ export const authOptions: AuthOptions = {
   },
 
   callbacks: {
-    async signIn({ user, account }: any) {
-      if (account?.provider === "credentials") return true;
+    async signIn({ user, account, profile }: any) {
+      if (account?.provider === "credentials") {
+        return isTestCredentialsProviderEnabled;
+      }
+
+      if (account?.provider !== "google") {
+        return false;
+      }
+
+      const googleId =
+        typeof account.providerAccountId === "string"
+          ? account.providerAccountId.trim()
+          : "";
+      const rawEmail =
+        typeof profile?.email === "string"
+          ? profile.email
+          : typeof user?.email === "string"
+            ? user.email
+            : "";
+      const email = rawEmail.trim().toLowerCase();
+      const emailVerified = profile?.email_verified === true;
+
+      if (!googleId || !email || !emailVerified) {
+        console.warn("Google sign-in rejected: missing providerAccountId or unverified email");
+        return false;
+      }
+
       try {
         await connectDB();
 
-        const existingUser = await User.findOne({ email: user.email });
+        // 1. Primary authoritative lookup by Google's stable subject identifier
+        const existingByGoogleId = await User.findOne({ googleId });
 
-        if (!existingUser) {
-          const newUser = await User.create({
-            googleId: user.id,
+        if (existingByGoogleId) {
+          if (existingByGoogleId.isActive === false) {
+            return false;
+          }
+
+          existingByGoogleId.lastLogin = new Date();
+
+          // Reconcile Google email change safely if no other account owns the new email
+          if (existingByGoogleId.email !== email) {
+            const emailConflict = await User.findOne({
+              email,
+              _id: { $ne: existingByGoogleId._id },
+            });
+            if (!emailConflict) {
+              existingByGoogleId.email = email;
+              existingByGoogleId.isVerified = true;
+            }
+          }
+
+          await existingByGoogleId.save();
+          // Repair missing default Watchlist on retry / partial initialization
+          await ensureDefaultWatchlist(existingByGoogleId._id);
+          user.id = existingByGoogleId._id.toString();
+          user.email = existingByGoogleId.email;
+          user.onboardingCompleted = existingByGoogleId.onboardingCompleted;
+          user.role = existingByGoogleId.role || "user";
+          return true;
+        }
+
+        // 2. Existing account with matching email but missing or different googleId:
+        // Do NOT silently attach the Google session.
+        const existingByEmail = await User.findOne({ email });
+
+        if (existingByEmail) {
+          if (existingByEmail.isActive === false) {
+            return false;
+          }
+
+          // Reject if already bound to a different Google account
+          if (existingByEmail.googleId && existingByEmail.googleId !== googleId) {
+            console.warn(
+              "Google sign-in rejected: email is already linked to a different Google account"
+            );
+            return false;
+          }
+
+          // Explicit policy required to link a verified legacy account with missing googleId
+          const allowExplicitLegacyLink =
+            process.env.ALLOW_VERIFIED_GOOGLE_ACCOUNT_LINKING === "true" &&
+            existingByEmail.isVerified === true;
+
+          if (!allowExplicitLegacyLink) {
+            console.warn(
+              "Google sign-in rejected: explicit account linking required for existing email"
+            );
+            return false;
+          }
+
+          const linked = await User.findOneAndUpdate(
+            {
+              _id: existingByEmail._id,
+              $or: [{ googleId: { $exists: false } }, { googleId: null }, { googleId: "" }],
+            },
+            {
+              $set: {
+                googleId,
+                isVerified: true,
+                lastLogin: new Date(),
+              },
+            },
+            { new: true }
+          );
+
+          if (!linked) {
+            return false;
+          }
+
+          await ensureDefaultWatchlist(linked._id);
+          user.id = linked._id.toString();
+          user.email = linked.email;
+          user.onboardingCompleted = linked.onboardingCompleted;
+          user.role = linked.role || "user";
+          return true;
+        }
+
+        // 3. New user: create User and default Watchlist atomically where supported,
+        // with idempotent upsert fallback for standalone MongoDB deployments.
+        let newUser: any;
+        const canUseTransaction =
+          typeof mongoose.startSession === "function" &&
+          mongoose.connection?.readyState === 1;
+
+        if (canUseTransaction) {
+          const dbSession = await mongoose.startSession();
+          try {
+            await dbSession.withTransaction(async () => {
+              const [created] = await User.create(
+                [
+                  {
+                    googleId,
+                    name: user.name,
+                    email,
+                    avatar: user.image,
+                    isVerified: true,
+                    onboardingCompleted: false,
+                    lastLogin: new Date(),
+                  },
+                ],
+                { session: dbSession }
+              );
+              newUser = created;
+              await ensureDefaultWatchlist(created._id, dbSession);
+            });
+          } catch (txError: any) {
+            const msg = String(txError?.message || "");
+            const unsupportedTx =
+              txError?.code === 20 ||
+              /Transaction numbers are only allowed on a replica set/i.test(msg);
+            if (!unsupportedTx) throw txError;
+            newUser = await User.create({
+              googleId,
+              name: user.name,
+              email,
+              avatar: user.image,
+              isVerified: true,
+              onboardingCompleted: false,
+              lastLogin: new Date(),
+            });
+            await ensureDefaultWatchlist(newUser._id);
+          } finally {
+            await dbSession.endSession();
+          }
+        } else {
+          newUser = await User.create({
+            googleId,
             name: user.name,
-            email: user.email,
+            email,
             avatar: user.image,
-            onboardingCompleted: true,
+            isVerified: true,
+            onboardingCompleted: false,
             lastLogin: new Date(),
           });
-          
-          // Create default Watchlist collection for new user
-          await Collection.create({
-            userId: newUser._id,
-            name: "Watchlist",
-            icon: "📺",
-            description: "Your personal watchlist",
-            isDefault: true,
-          });
-          
-          user.id = newUser._id.toString();
-          user.onboardingCompleted = false;
-        } else {
-          existingUser.lastLogin = new Date();
-          await existingUser.save();
-          user.id = existingUser._id.toString();
-          user.onboardingCompleted = existingUser.onboardingCompleted;
-          user.role = existingUser.role || "user";
+          await ensureDefaultWatchlist(newUser._id);
         }
+
+        user.id = newUser._id.toString();
+        user.email = email;
+        user.onboardingCompleted = false;
+        user.role = "user";
 
         return true;
       } catch (error) {
@@ -126,29 +326,92 @@ export const authOptions: AuthOptions = {
 
     async jwt({ token, user }: any) {
       if (user) {
-        // Initial sign in
+        // Initial sign in: attach persistent server-generated session identity and version.
+        await connectDB();
+        const dbUser = (await User.findById(user.id)
+          .select("onboardingCompleted role isActive sessionVersion")
+          .lean()) as any;
+
+        if (!dbUser || dbUser.isActive === false) {
+          throw new Error("Account is inactive or not found");
+        }
+
+        const sessionVersion = normalizeSessionVersion(dbUser.sessionVersion);
+        if (dbUser.sessionVersion == null) {
+          await User.updateOne(
+            { _id: dbUser._id, sessionVersion: { $exists: false } },
+            { $set: { sessionVersion } }
+          );
+        }
+
+        // Fail closed: if SessionRecord persistence fails, do not issue an unbacked JWT.
+        const sessionRecord = await createSessionRecord({
+          userId: user.id,
+          sessionVersion,
+          existingSessionId:
+            typeof token.sessionId === "string" ? token.sessionId : undefined,
+        });
+
         token.email = user.email;
         token.id = user.id;
-        token.onboardingCompleted = user.onboardingCompleted;
-        token.role = user.role || "user";
-        token.verifiedProfiles = []; 
-      } else {
-        // Subsequent requests
-        try {
-          await connectDB();
-          const dbUser = await User.findById(token.id).select('onboardingCompleted role');
-          if (dbUser) {
-            token.onboardingCompleted = dbUser.onboardingCompleted;
-            token.role = dbUser.role || "user";
-          }
-        } catch (error) {
-          console.error("Error refreshing onboarding status:", error);
-        }
+        token.onboardingCompleted = dbUser.onboardingCompleted;
+        token.role = dbUser.role || "user";
+        token.verifiedProfiles = [];
+        token.sessionId = sessionRecord.sessionId;
+        token.sessionVersion = sessionVersion;
+        token.revoked = false;
+        return token;
       }
+
+      // Subsequent requests: validate against persistent DB state (fail closed).
+      if (token.revoked) {
+        return {
+          ...token,
+          id: "",
+          sessionId: "",
+          sessionVersion: 0,
+          revoked: true,
+        };
+      }
+
+      const validation = await validateSession({
+        userId: token.id,
+        sessionId: token.sessionId,
+        sessionVersion: token.sessionVersion,
+        exp: token.exp,
+      });
+
+      if (!validation.valid) {
+        return {
+          ...token,
+          id: "",
+          sessionId: "",
+          sessionVersion: 0,
+          revoked: true,
+        };
+      }
+
+      token.onboardingCompleted = validation.user.onboardingCompleted;
+      token.role = validation.user.role || "user";
+      token.sessionVersion = validation.sessionVersion;
+      token.revoked = false;
       return token;
     },
 
     async session({ session, token }: any) {
+      if (
+        !token ||
+        token.revoked === true ||
+        !token.id ||
+        !token.sessionId ||
+        !token.sessionVersion
+      ) {
+        return {
+          ...session,
+          user: undefined,
+        };
+      }
+
       if (session.user) {
         session.user.email = token.email;
         session.user.id = token.id;
