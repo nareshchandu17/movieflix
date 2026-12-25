@@ -140,7 +140,8 @@ export default function PopularOnMovieFlix({ title = "Popular on MovieFlix" }: P
                 onClick={() => router.push(`/series/${show.id}`)}
               >
                 <Image
-                  src={show.poster_path ? `https://image.tmdb.org/t/p/w500${show.poster_path}` : '/placeholder-series.jpg'}
+                  src={show.poster_path ? `https://image.tmdb.org/t/p/w500${show.poster_path}` : '/placeholders/placeholder-poster.svg'}
+                  unoptimized={!show.poster_path}
                   alt={show.name}
                   fill
                   className="object-cover transition-transform duration-500 group-hover/card:scale-110"

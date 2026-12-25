@@ -139,8 +139,9 @@ export default function NewEpisodesThisWeek({
                   src={
                     show.backdrop_path
                       ? `https://image.tmdb.org/t/p/w780${show.backdrop_path}`
-                      : "/placeholder-series.jpg"
+                      : "/placeholders/placeholder-backdrop.svg"
                   }
+                  unoptimized={!show.backdrop_path}
                   alt={show.name}
                   width={300}
                   height={180}

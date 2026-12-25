@@ -250,7 +250,8 @@ export default function ComingSoon({ title = "Coming Soon" }: ComingSoonProps) {
                   >
                     <div className="relative w-12 h-16 rounded-lg overflow-hidden flex-shrink-0">
                       <Image 
-                        src={reminder.poster ? `https://image.tmdb.org/t/p/w200${reminder.poster}` : 'https://via.placeholder.com/200x300'}
+                        src={reminder.poster ? `https://image.tmdb.org/t/p/w200${reminder.poster}` : '/placeholders/placeholder-poster.svg'}
+                        unoptimized={!reminder.poster}
                         alt={reminder.title}
                         fill
                         className="object-cover"

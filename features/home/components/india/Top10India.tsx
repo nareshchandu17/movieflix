@@ -116,7 +116,8 @@ export default function Top10India({ title = "Top 10 in India Today" }: Top10Ind
                   onClick={() => router.push(`/movie/${movie.id}`)}
                 >
                   <Image
-                    src={movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : '/placeholder-movie.jpg'}
+                    src={movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : '/placeholders/placeholder-poster.svg'}
+                    unoptimized={!movie.poster_path}
                     alt={movie.title}
                     fill
                     className="object-cover transition-transform duration-700 group-hover/card:scale-110"

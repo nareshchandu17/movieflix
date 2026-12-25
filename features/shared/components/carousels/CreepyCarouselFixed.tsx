@@ -304,7 +304,7 @@ const CreepyCarousel = ({ className = "" }: CreepyCarouselProps) => {
                 alt={movie.title}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 onError={(e) => {
-                  (e.target as HTMLImageElement).src = 'https://via.placeholder.com/500x281/1a1a1a/ffffff?text=No+Image';
+                  (e.target as HTMLImageElement).src = '/placeholders/placeholder-backdrop.svg';
                 }}
               />
 

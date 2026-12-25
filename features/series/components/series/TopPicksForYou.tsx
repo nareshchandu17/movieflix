@@ -157,8 +157,9 @@ export default function TopPicksForYou({ title = "Top Picks for You", userName }
               ? `https://image.tmdb.org/t/p/w500${show.backdrop_path}` 
               : (show.poster_path
                 ? `https://image.tmdb.org/t/p/w500${show.poster_path}`
-                : "/placeholder-series.jpg")
+                : "/placeholders/placeholder-backdrop.svg")
           }
+          unoptimized={!show.backdrop_path && !show.poster_path}
           alt={show.name}
           fill
           className="object-cover transition-transform duration-500 group-hover/card:scale-110"

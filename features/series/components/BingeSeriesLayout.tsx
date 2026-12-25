@@ -659,10 +659,10 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
   const title = seriesData?.name || seriesData?.original_name || "Unknown Title";
   const backdropUrl = seriesData?.backdrop_path
     ? `https://image.tmdb.org/t/p/w1920_and_h800_multi_faces${seriesData.backdrop_path}`
-    : '/api/placeholder/1920/800';
+    : '/placeholders/placeholder-backdrop.svg';
   const posterUrl = seriesData?.poster_path
     ? `https://image.tmdb.org/t/p/w500${seriesData.poster_path}`
-    : '/api/placeholder/500/750';
+    : '/placeholders/placeholder-poster.svg';
 
   const currentEpisode = episodes.find(ep => ep.isCurrent);
   const totalEpisodes = seriesData?.number_of_episodes || 0;
@@ -676,6 +676,7 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
         <div className="absolute inset-0">
           <Image
             src={backdropUrl}
+            unoptimized={backdropUrl.endsWith(".svg")}
             alt={title}
             fill
             className="object-cover"
@@ -700,6 +701,7 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
                   <div className="w-64 h-96 rounded-xl overflow-hidden shadow-2xl">
                     <Image
                       src={posterUrl}
+                      unoptimized={posterUrl.endsWith(".svg")}
                       alt={title}
                       width={256}
                       height={384}
