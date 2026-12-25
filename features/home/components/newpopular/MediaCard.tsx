@@ -27,6 +27,7 @@ const MediaCard = ({
   const [imageError, setImageError] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const router = useRouter();
+  const stableVariation = (salt: number) => ((Math.abs(media.id) * 31 + salt * 17) % 100) / 100;
 
   const handleNavigation = () => {
     let mType = (media as any).mediaType || (media as any).media_type;
@@ -63,7 +64,6 @@ const MediaCard = ({
   // Enhanced badges based on media properties
   const generateBadges = () => {
     const badges: { type: string; color: string }[] = [];
-    const stableVariation = (salt: number) => ((Math.abs(media.id) * 31 + salt * 17) % 100) / 100;
     const releaseDate = 'release_date' in media ? media.release_date : media.first_air_date;
     const daysSinceRelease = releaseDate ? Math.floor((Date.now() - new Date(releaseDate).getTime()) / (1000 * 60 * 60 * 24)) : Infinity;
     
