@@ -46,6 +46,9 @@ export async function POST(req: NextRequest) {
     let joinedMessage: { id: string; userId: string; userName: string; message: string; timestamp: number; type: string } | null = null;
 
     if (!existingParticipant) {
+      if (room.roomLocked) {
+        return NextResponse.json({ error: "Room is locked by the host" }, { status: 403 });
+      }
       if (room.isPrivate && room.password !== password) {
         return NextResponse.json({ error: "Incorrect password" }, { status: 403 });
       }
@@ -73,6 +76,7 @@ export async function POST(req: NextRequest) {
         {
           _id: room._id,
           isActive: true,
+          roomLocked: { $ne: true },
           "participants.userId": { $ne: userId },
           $expr: {
             $lt: [
@@ -89,7 +93,14 @@ export async function POST(req: NextRequest) {
         const currentRoom = await WatchPartyRoom.findById(room._id);
         const joinedParticipant = currentRoom?.participants.find((p: any) => p.userId === userId);
 
-        if (!currentRoom || !joinedParticipant) {
+        if (!currentRoom || !currentRoom.isActive) {
+          return NextResponse.json({ error: "Room not found" }, { status: 404 });
+        }
+
+        if (!joinedParticipant) {
+          if (currentRoom.roomLocked) {
+            return NextResponse.json({ error: "Room is locked by the host" }, { status: 403 });
+          }
           return NextResponse.json({ error: "Room is full" }, { status: 400 });
         }
 

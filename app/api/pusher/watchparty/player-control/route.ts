@@ -78,7 +78,14 @@ export async function POST(req: NextRequest) {
       { new: true }
     );
 
-    // Trigger Pusher player-control event
+    if (!updatedRoom) {
+      return NextResponse.json(
+        { error: "Forbidden: Unable to control playback or room is no longer active" },
+        { status: 403 }
+      );
+    }
+
+    // Trigger Pusher player-control event only after conditional DB update succeeds
     await triggerRoomEvent(roomId, "player-control", {
       action,
       time,
