@@ -14,37 +14,56 @@ async function getAuthSession(): Promise<Session | null> {
 // POST /api/watchcircle/create - Create new Watch Circle
 export async function POST(request: NextRequest) {
   try {
-    await connectDB();
     const session = await getAuthSession();
-    
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { name, memberIds } = await request.json();
-    
-    if (!name || name.trim().length === 0) {
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+
+    const { name, memberIds } = body || {};
+
+    if (typeof name !== 'string' || name.trim().length === 0) {
       return NextResponse.json({ error: 'Circle name is required' }, { status: 400 });
     }
 
-    if (name.length > 50) {
+    if (name.trim().length > 50) {
       return NextResponse.json({ error: 'Circle name too long (max 50 characters)' }, { status: 400 });
     }
 
-    // Validate member count (2-6 people total including creator)
-    const totalMembers = [session.user.id, ...(memberIds || [])];
-    if (totalMembers.length < 2 || totalMembers.length > 6) {
-      return NextResponse.json({ error: 'Watch Circle must have 2-6 members' }, { status: 400 });
+    // Do not allow unilaterally adding arbitrary users without invitation/acceptance.
+    if (memberIds !== undefined) {
+      if (!Array.isArray(memberIds)) {
+        return NextResponse.json({ error: 'memberIds must be an array' }, { status: 400 });
+      }
+      const hasOtherUsers = memberIds.some(
+        (id) => typeof id !== 'string' || id.trim() !== session.user.id
+      );
+      if (hasOtherUsers) {
+        return NextResponse.json(
+          { error: 'Other users cannot be added directly without invitation approval' },
+          { status: 400 }
+        );
+      }
     }
 
-    // Create watch circle
+    await connectDB();
+
+    // Create watch circle with only the authenticated creator initially.
     const watchCircle = new WatchCircle({
       name: name.trim(),
-      members: totalMembers.map(userId => ({
-        userId: new mongoose.Types.ObjectId(userId),
-        joinedAt: new Date()
-      })),
-      createdBy: session.user.id
+      members: [
+        {
+          userId: new mongoose.Types.ObjectId(session.user.id),
+          joinedAt: new Date(),
+        },
+      ],
+      createdBy: session.user.id,
     });
 
     await watchCircle.save();
@@ -56,20 +75,20 @@ export async function POST(request: NextRequest) {
         circleId: watchCircle._id,
         currentStreak: 0,
         longestStreak: 0,
-        lastWatchDate: null
+        lastWatchDate: null,
       });
       await streak.save();
     }
 
-    // Populate members for response
+    // Populate non-sensitive fields only (omit email addresses)
     await watchCircle.populate([
-      { path: 'members.userId', select: 'name email image' },
-      { path: 'createdBy', select: 'name email image' }
+      { path: 'members.userId', select: 'name image' },
+      { path: 'createdBy', select: 'name image' },
     ]);
 
     return NextResponse.json({
       success: true,
-      watchCircle
+      watchCircle,
     });
 
   } catch (error: any) {
@@ -81,19 +100,19 @@ export async function POST(request: NextRequest) {
 // GET /api/watchcircle - Get user's watch circles
 export async function GET(request: NextRequest) {
   try {
-    await connectDB();
     const session = await getAuthSession();
-    
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    await connectDB();
 
     const watchCircles = await WatchCircle.find({
       'members.userId': session.user.id,
       isActive: true
     }).populate([
-      { path: 'members.userId', select: 'name email image' },
-      { path: 'createdBy', select: 'name email image' }
+      { path: 'members.userId', select: 'name image' },
+      { path: 'createdBy', select: 'name image' }
     ]).sort({ createdAt: -1 });
 
     // Get streak info for each circle

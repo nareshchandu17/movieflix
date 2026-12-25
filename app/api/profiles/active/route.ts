@@ -66,9 +66,12 @@ export async function DELETE(req: NextRequest) {
 
     await clearActiveProfile(session.user.id);
 
-    // Also clear the cookie
+    // Also clear the profile cookies
     const cookieStore = await cookies();
     cookieStore.delete('mf_active_profile');
+    cookieStore.delete('mf_profile_secure');
+    cookieStore.delete('mf_profile_kids');
+    cookieStore.delete('mf_profile_state');
 
     return NextResponse.json({ 
       success: true, 

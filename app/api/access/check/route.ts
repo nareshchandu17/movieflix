@@ -1,68 +1,87 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/features/authentication/services/auth';
 import connectDB from '@/lib/db';
 import Subscription from '@/features/payments/models/Subscription';
-import Plan from '@/features/payments/models/Plan';
 import User from '@/features/authentication/models/User';
+import { PLANS } from '@/features/payments/types/payment';
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
-    await connectDB();
-    
-    // Get user from session (replace with actual auth)
-    const userId = 'temp-user-id'; // Replace with actual user ID from session
-
-    if (!userId) {
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.id) {
       return NextResponse.json(
-        { 
+        {
+          success: false,
           hasAccess: false,
-          reason: 'Not authenticated' 
+          reason: 'Not authenticated',
         },
         { status: 401 }
       );
     }
 
-    // Find active subscription
-    const subscription = await Subscription.findOne({ 
-      userId, 
-      status: 'active' 
-    }).populate('planId');
+    await connectDB();
+
+    const user = (await User.findById(session.user.id)
+      .select('isActive')
+      .lean()) as any;
+    if (!user || user.isActive === false) {
+      return NextResponse.json(
+        {
+          success: false,
+          hasAccess: false,
+          reason: 'Account inactive or not found',
+        },
+        { status: 401 }
+      );
+    }
+
+    const subscription = (await Subscription.findOne({
+      userId: session.user.id,
+      status: 'active',
+    }).lean()) as any;
 
     if (!subscription) {
       return NextResponse.json({
+        success: false,
         hasAccess: false,
         reason: 'No active subscription',
-        requiredPlan: 'BASIC'
+        requiredPlan: 'BASIC',
       });
     }
 
-    const plan = subscription.planId as any;
-    
-    // Define access policies
+    const plan = PLANS.find((p) => p.id === subscription.planId);
+    const planName = (plan?.name || String(subscription.planId || '')).toUpperCase();
+
+    const featureFlags = plan?.features
+      ? Object.entries(plan.features)
+          .filter(([, enabled]) => Boolean(enabled))
+          .map(([key]) => key)
+      : [];
+
     const accessPolicy = {
-      plan: plan.name,
+      plan: planName,
       hasAccess: true,
-      allowedFeatures: plan.features || [],
-      restrictedFeatures: [],
-      expiresAt: subscription.currentPeriodEnd
+      allowedFeatures: featureFlags,
+      restrictedFeatures: [] as string[],
+      expiresAt: subscription.currentPeriodEnd,
     };
 
-    // Apply restrictions for BASIC plan
-    if (plan.name === 'BASIC') {
-      accessPolicy.restrictedFeatures = ['watchParty', 'aiFeatures'] as never[];
-      accessPolicy.allowedFeatures = ['trailers', 'basicContent'] as never[];
+    if (planName === 'BASIC') {
+      accessPolicy.restrictedFeatures = ['watchParty', 'aiFeatures'];
+      accessPolicy.allowedFeatures = ['trailers', 'basicContent'];
     }
 
     return NextResponse.json({
       success: true,
-      access: accessPolicy
+      access: accessPolicy,
     });
-
   } catch (error) {
     console.error('Access check failed:', error);
     return NextResponse.json(
-      { 
+      {
         success: false,
-        error: 'Failed to check access' 
+        error: 'Failed to check access',
       },
       { status: 500 }
     );

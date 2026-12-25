@@ -1,9 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
+import { z } from 'zod';
 import { authOptions } from '@/features/authentication/services/auth';
 import connectDB from '@/lib/db';
+import Profile from '@/features/profile/models/Profile';
 import ProfileAnalytics from '@/features/profile/models/ProfileAnalytics';
 import WatchHistory from '@/features/history/models/WatchHistory';
+
+const analyticsUpdateSchema = z
+  .object({
+    mostWatchedGenre: z.string().trim().min(1).max(50).optional(),
+    mostWatchedTimeOfDay: z.enum(['morning', 'afternoon', 'evening', 'night']).optional(),
+    favoriteActors: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+    favoriteDirectors: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+    contentPreferences: z
+      .object({
+        genres: z.record(z.string().max(50), z.union([z.number(), z.string()])).optional(),
+        ratings: z.record(z.string().max(20), z.union([z.number(), z.string()])).optional(),
+        decades: z.record(z.string().max(20), z.union([z.number(), z.string()])).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
 
 interface RouteContext {
   params: Promise<{ profileId: string }>;
@@ -25,6 +44,21 @@ export async function GET(
     await connectDB();
 
     const { profileId } = await params;
+
+    // Verify profile belongs to the authenticated user
+    const ownedProfile = await Profile.findOne({
+      profileId,
+      userId: session.user.id,
+    })
+      .select('_id')
+      .lean();
+
+    if (!ownedProfile) {
+      return NextResponse.json(
+        { success: false, error: 'Profile not found' },
+        { status: 404 }
+      );
+    }
 
     let analytics = await ProfileAnalytics.findOne({
       userId: session.user.id,
@@ -98,16 +132,59 @@ export async function POST(
     await connectDB();
 
     const { profileId } = await params;
-    const body = await req.json();
 
+    // Verify profile belongs to the authenticated user
+    const ownedProfile = await Profile.findOne({
+      profileId,
+      userId: session.user.id,
+    })
+      .select('_id')
+      .lean();
+
+    if (!ownedProfile) {
+      return NextResponse.json(
+        { success: false, error: 'Profile not found' },
+        { status: 404 }
+      );
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON body' },
+        { status: 400 }
+      );
+    }
+
+    const parsed = analyticsUpdateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Invalid or disallowed analytics update fields',
+          details: parsed.error.flatten().fieldErrors,
+        },
+        { status: 400 }
+      );
+    }
+
+    const now = new Date();
     const analytics = await ProfileAnalytics.findOneAndUpdate(
       { userId: session.user.id, profileId },
       {
-        ...body,
-        lastActiveAt: new Date(),
-        updatedAt: new Date(),
+        $set: {
+          ...parsed.data,
+          lastActiveAt: now,
+          updatedAt: now,
+        },
+        $setOnInsert: {
+          userId: session.user.id,
+          profileId,
+        },
       },
-      { upsert: true, new: true }
+      { upsert: true, new: true, runValidators: true }
     );
 
     return NextResponse.json({

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
-import { compare } from 'bcryptjs';
 import { authOptions } from '@/features/authentication/services/auth';
 import connectDB from '@/lib/db';
 import Profile from '@/features/profile/models/Profile';
+import { verifyProfilePin } from '@/features/profile/services/pin';
 
 export async function POST(req: NextRequest) {
   try {
@@ -30,9 +30,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'PIN is not enabled for this profile' }, { status: 400 });
     }
 
-    const isValid = await compare(currentPin, profile.pin);
-    if (!isValid) {
-      return NextResponse.json({ success: false, error: 'Current PIN is incorrect' }, { status: 400 });
+    const verification = await verifyProfilePin(profile, currentPin, { wrongPinStatus: 403 });
+    if (!verification.ok) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: verification.error,
+          ...(verification.locked ? { locked: true, lockedUntil: verification.lockedUntil, remainingSeconds: verification.remainingSeconds } : {}),
+          ...(verification.attemptsRemaining !== undefined ? { attemptsRemaining: verification.attemptsRemaining } : {}),
+        },
+        { status: verification.status }
+      );
     }
 
     profile.pin = undefined;

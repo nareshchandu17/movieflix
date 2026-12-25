@@ -4,22 +4,28 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/features/authentication/services/auth";
+import { rateLimit } from "@/lib/rateLimit";
 import { getGeminiService, type MovieData } from "@/features/ai/services/geminiService";
 import { securityLogger } from "@/lib/logger";
 
-// Rate limiting and allowed origins (simplified for this route, using patterns from ai-facts)
 const RATE_LIMIT_REQUESTS = 20;
+const RATE_LIMIT_WINDOW = 60 * 60 * 1000; // 1 hour
 
 /**
  * Get CORS headers
  */
 function getCorsHeaders(request: NextRequest): Record<string, string> {
   const origin = request.headers.get("origin") || "";
+  const allowedOrigin = process.env.NEXTAUTH_URL || request.nextUrl.origin;
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    "Access-Control-Allow-Origin": origin || "*",
+    "Access-Control-Allow-Headers": "Content-Type, x-csrf-token",
   };
+  if (origin && origin === allowedOrigin) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
   return headers;
 }
 
@@ -30,20 +36,40 @@ export async function POST(request: NextRequest) {
   const corsHeaders = getCorsHeaders(request);
 
   try {
-    // Service selection will handle missing API key by entering Simulation Mode
-    /*
-    if (!process.env.GEMINI_API_KEY) {
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.id) {
       return NextResponse.json(
-        { error: "AI service not configured", success: false },
-        { status: 503, headers: corsHeaders }
+        { error: "Unauthorized", success: false },
+        { status: 401, headers: corsHeaders }
       );
     }
-    */
+
+    const isAllowed = await rateLimit(
+      `ai-insights-series:${session.user.id}`,
+      RATE_LIMIT_REQUESTS,
+      RATE_LIMIT_WINDOW
+    );
+
+    if (!isAllowed) {
+      return NextResponse.json(
+        {
+          error: "Too many AI insight requests. Please try again later.",
+          success: false,
+        },
+        {
+          status: 429,
+          headers: {
+            ...corsHeaders,
+            "Retry-After": String(Math.ceil(RATE_LIMIT_WINDOW / 1000)),
+          },
+        }
+      );
+    }
 
     const body = await request.json();
     const { title, name } = body;
 
-    if (!title && !name) {
+    if ((!title || typeof title !== "string") && (!name || typeof name !== "string")) {
       return NextResponse.json(
         { error: "Series title is required", success: false },
         { status: 400, headers: corsHeaders }

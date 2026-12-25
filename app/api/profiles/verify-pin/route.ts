@@ -1,12 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
-import { compare } from 'bcryptjs';
 import { authOptions } from '@/features/authentication/services/auth';
 import connectDB from '@/lib/db';
 import Profile from '@/features/profile/models/Profile';
-
-const MAX_ATTEMPTS = 5;
-const LOCK_DURATION_MS = 30 * 1000;
+import { verifyProfilePin } from '@/features/profile/services/pin';
 
 export async function POST(req: NextRequest) {
   try {
@@ -29,59 +26,19 @@ export async function POST(req: NextRequest) {
     if (!profile) {
       return NextResponse.json({ success: false, error: 'Profile not found' }, { status: 404 });
     }
-    if (!profile.pinEnabled || !profile.pin) {
-      return NextResponse.json({ success: true });
-    }
 
-    if (profile.pinLockedUntil && profile.pinLockedUntil.getTime() > Date.now()) {
-      const remainingSeconds = Math.ceil((profile.pinLockedUntil.getTime() - Date.now()) / 1000);
+    const verification = await verifyProfilePin(profile, pin, { wrongPinStatus: 400 });
+    if (!verification.ok) {
       return NextResponse.json(
         {
           success: false,
-          locked: true,
-          lockedUntil: profile.pinLockedUntil.toISOString(),
-          remainingSeconds,
-          error: `Too many attempts. Try again in ${remainingSeconds}s.`,
+          error: verification.error,
+          ...(verification.locked ? { locked: true, lockedUntil: verification.lockedUntil, remainingSeconds: verification.remainingSeconds } : {}),
+          ...(verification.attemptsRemaining !== undefined ? { attemptsRemaining: verification.attemptsRemaining } : {}),
         },
-        { status: 429 }
+        { status: verification.status }
       );
     }
-
-    const isValid = await compare(pin, profile.pin);
-    if (!isValid) {
-      const nextAttempts = (profile.pinAttempts || 0) + 1;
-      if (nextAttempts >= MAX_ATTEMPTS) {
-        const lockUntil = new Date(Date.now() + LOCK_DURATION_MS);
-        profile.pinAttempts = 0;
-        profile.pinLockedUntil = lockUntil;
-        await profile.save();
-        return NextResponse.json(
-          {
-            success: false,
-            locked: true,
-            lockedUntil: lockUntil.toISOString(),
-            remainingSeconds: Math.ceil(LOCK_DURATION_MS / 1000),
-            error: 'Too many attempts. Profile locked for 30 seconds.',
-          },
-          { status: 429 }
-        );
-      }
-
-      profile.pinAttempts = nextAttempts;
-      await profile.save();
-      return NextResponse.json(
-        {
-          success: false,
-          attemptsRemaining: MAX_ATTEMPTS - nextAttempts,
-          error: 'Incorrect PIN. Try again.',
-        },
-        { status: 400 }
-      );
-    }
-
-    profile.pinAttempts = 0;
-    profile.pinLockedUntil = null;
-    await profile.save();
 
     return NextResponse.json({ success: true });
   } catch (error) {

@@ -73,28 +73,42 @@ export async function PATCH(req: NextRequest) {
 
     // Update specific section
     switch (section) {
-      case 'parentalControls':
-        // Validate PIN if changing parental controls
-        if (data.pin && settings.parentalControls.enabled) {
-          const currentPin = settings.parentalControls.pin;
-          if (currentPin && (typeof data.currentPin !== 'string' || !(await compare(data.currentPin, currentPin)))) {
+      case 'parentalControls': {
+        const storedPin = settings.parentalControls.pin;
+        const currentlyEnabled = Boolean(settings.parentalControls.enabled);
+        const isChangingPin = data?.pin !== undefined;
+        const isDisabling = data?.enabled === false;
+        const { currentPin, ...updateData } = data || {};
+
+        // Require current PIN whenever parental controls are active and being disabled or the PIN is being modified.
+        if (currentlyEnabled && storedPin && (isChangingPin || isDisabling)) {
+          if (typeof currentPin !== 'string' || !(await compare(currentPin, storedPin))) {
             return NextResponse.json(
-              { success: false, error: 'Current PIN is incorrect' },
-              { status: 400 }
+              { success: false, error: 'Current PIN is required and must be correct' },
+              { status: 403 }
             );
           }
         }
 
-        // Hash new PIN if provided
-        if (data.pin) {
-          data.pin = await hash(data.pin, 10);
+        // Validate and hash new PIN if provided
+        if (updateData.pin !== undefined && updateData.pin !== null && updateData.pin !== '') {
+          if (typeof updateData.pin !== 'string' || !/^\d{4}$/.test(updateData.pin)) {
+            return NextResponse.json(
+              { success: false, error: 'PIN must be exactly 4 digits' },
+              { status: 400 }
+            );
+          }
+          updateData.pin = await hash(updateData.pin, 10);
+        } else if (updateData.pin === null || updateData.pin === '') {
+          updateData.pin = undefined;
         }
 
         settings.parentalControls = {
           ...settings.parentalControls,
-          ...data
+          ...updateData,
         };
         break;
+      }
 
       case 'language':
         settings.language = {

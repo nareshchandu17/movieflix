@@ -5,8 +5,9 @@ import { authOptions } from '@/features/authentication/services/auth';
 import connectDB from '@/lib/db';
 import Profile from '@/features/profile/models/Profile';
 import { setActiveProfile } from '@/features/profile/services/active-profile-manager';
+import { verifyProfilePin } from '@/features/profile/services/pin';
+import { PROFILE_STATE_COOKIE_NAME, signProfileCookie } from '@/lib/profile-cookie';
 import { cookies } from 'next/headers';
-import bcrypt from 'bcryptjs';
 
 // PATCH /api/profiles/select — set the active profile cookie
 export async function PATCH(req: NextRequest) {
@@ -44,42 +45,29 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    // Check PIN if profile is protected (server-side validation only)
+    // Check PIN if profile is protected (centralized verification + shared lockout)
     if (profile.pinEnabled && profile.pin) {
-      // Check lockout first
-      if (profile.pinLockedUntil && new Date(profile.pinLockedUntil) > new Date()) {
-        const remainingMs = new Date(profile.pinLockedUntil).getTime() - Date.now();
-        const remainingSeconds = Math.ceil(remainingMs / 1000);
-        return NextResponse.json(
-          { success: false, error: `Profile locked. Try again in ${remainingSeconds} seconds.`, pinRequired: true, locked: true },
-          { status: 429 }
-        );
-      }
-
       if (!pin) {
         return NextResponse.json(
           { success: false, error: 'PIN required for this profile', pinRequired: true },
           { status: 403 }
         );
       }
-      
-      // Validate PIN with bcrypt (secure server-side validation)
-      const isValidPin = await bcrypt.compare(pin, profile.pin);
-      
-      if (!isValidPin) {
+
+      const verification = await verifyProfilePin(profile, pin, { wrongPinStatus: 403 });
+      if (!verification.ok) {
         console.warn(`Failed PIN attempt for profile ${profileId} by user ${session.user.id}`);
-        
         return NextResponse.json(
-          { success: false, error: 'Incorrect PIN', pinRequired: true },
-          { status: 403 }
+          {
+            success: false,
+            error: verification.error,
+            pinRequired: true,
+            ...(verification.locked ? { locked: true, lockedUntil: verification.lockedUntil, remainingSeconds: verification.remainingSeconds } : {}),
+            ...(verification.attemptsRemaining !== undefined ? { attemptsRemaining: verification.attemptsRemaining } : {}),
+          },
+          { status: verification.status }
         );
       }
-
-      // Reset attempts on successful PIN entry via select
-      await Profile.updateOne(
-        { profileId, userId: session.user.id },
-        { $set: { pinAttempts: 0, pinLockedUntil: null } }
-      );
     }
 
     // Store active profile in backend (source of truth)
@@ -104,8 +92,10 @@ export async function PATCH(req: NextRequest) {
       maxAge: 60 * 60 * 24 * 7,
     });
 
+    const isSecureProfile = Boolean(profile.pinEnabled && profile.pin);
+
     // 3. Security & Verification Logic
-    if (profile.pinEnabled && profile.pin) {
+    if (isSecureProfile) {
       cookieStore.set('mf_profile_secure', 'true', {
         httpOnly: true,
         sameSite: 'lax',
@@ -136,6 +126,20 @@ export async function PATCH(req: NextRequest) {
         maxAge: 60 * 60 * 24 * 7,
       });
     }
+
+    // 4. HMAC-SHA256 signed profile state cookie required by proxy.ts for protected routes
+    const signedProfileState = await signProfileCookie({
+      profileId,
+      verifiedAt: Date.now(),
+      secure: isSecureProfile,
+    });
+    cookieStore.set(PROFILE_STATE_COOKIE_NAME, signedProfileState, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 7, // 7 days
+    });
 
     const serialized = {
       profileId: profile.profileId,

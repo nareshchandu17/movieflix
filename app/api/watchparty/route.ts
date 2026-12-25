@@ -1,6 +1,7 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { WatchParty, CircleStreak, WatchSession } from '@/features/social/models/WatchCircle';
+import { WatchCircle, WatchParty, CircleStreak, WatchSession } from '@/features/social/models/WatchCircle';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/features/authentication/services/auth';
 import mongoose from 'mongoose';
@@ -9,17 +10,31 @@ import type { Session } from 'next-auth';
 // POST /api/watchparty/create - Create new watch party
 export async function POST(request: NextRequest) {
   try {
-    await connectDB();
     const session = await getServerSession(authOptions) as Session | null;
-    
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const { circleId, movieId, movieTitle, moviePoster } = await request.json();
-    
+
     if (!circleId || !movieId || !movieTitle) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+    }
+    if (!mongoose.isValidObjectId(circleId)) {
+      return NextResponse.json({ error: 'Invalid circleId' }, { status: 400 });
+    }
+
+    await connectDB();
+
+    // Verify caller belongs to the target Watch Circle
+    const circle = await WatchCircle.findOne({
+      _id: new mongoose.Types.ObjectId(circleId),
+      'members.userId': session.user.id,
+      isActive: true,
+    }).select('_id').lean();
+
+    if (!circle) {
+      return NextResponse.json({ error: 'Not authorized for this watch circle' }, { status: 403 });
     }
 
     // Generate unique room code with collision check
@@ -66,48 +81,59 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// POST /api/watchparty/join - Join existing watch party
+// PUT /api/watchparty - Join existing watch party (circle members only)
 export async function PUT(request: NextRequest) {
   try {
-    await connectDB();
     const session = await getServerSession(authOptions) as Session | null;
-    
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const { roomCode } = await request.json();
-    
-    if (!roomCode) {
+    if (!roomCode || typeof roomCode !== 'string') {
       return NextResponse.json({ error: 'Room code is required' }, { status: 400 });
     }
 
-    // Add user as participant atomically using $addToSet to avoid duplicates
-    const watchParty = await WatchParty.findOneAndUpdate(
-      { roomCode, status: 'active' },
-      { 
-        $addToSet: { 
-          participants: {
-            userId: session.user.id,
-            joinedAt: new Date(),
-            watchDuration: 0,
-            completed: false
-          } 
-        } 
-      },
-      { new: true }
-    ).populate([
-      { path: 'circleId' },
-      { path: 'participants.userId', select: 'name image' }
-    ]);
+    await connectDB();
 
-    if (!watchParty) {
+    const existingParty = await WatchParty.findOne({ roomCode, status: 'active' })
+      .populate({ path: 'circleId', select: 'members isActive' });
+
+    if (!existingParty) {
       return NextResponse.json({ error: 'Watch party not found or not active' }, { status: 404 });
     }
 
+    const circle = existingParty.circleId as any;
+    const isCircleMember =
+      Boolean(circle && circle.isActive !== false && Array.isArray(circle.members)) &&
+      circle.members.some((m: any) => m.userId?.toString() === session.user.id);
+
+    if (!isCircleMember) {
+      return NextResponse.json(
+        { error: 'Not authorized to join this watch party' },
+        { status: 403 }
+      );
+    }
+
+    const alreadyParticipant = existingParty.participants.some(
+      (p: any) => p.userId?.toString() === session.user.id
+    );
+
+    if (!alreadyParticipant) {
+      existingParty.participants.push({
+        userId: session.user.id,
+        joinedAt: new Date(),
+        watchDuration: 0,
+        completed: false,
+      });
+      await existingParty.save();
+    }
+
+    await existingParty.populate({ path: 'participants.userId', select: 'name image' });
+
     return NextResponse.json({
       success: true,
-      watchParty
+      watchParty: existingParty,
     });
 
   } catch (error: any) {
@@ -116,39 +142,49 @@ export async function PUT(request: NextRequest) {
   }
 }
 
-// POST /api/watchparty/complete - Mark watch session as complete
+// PATCH /api/watchparty - Mark watch session as complete (participants only)
 export async function PATCH(request: NextRequest) {
   try {
-    await connectDB();
     const session = await getServerSession(authOptions) as Session | null;
-    
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const { watchPartyId, duration, completed } = await request.json();
-    
-    if (!watchPartyId) {
-      return NextResponse.json({ error: 'Watch party ID is required' }, { status: 400 });
+
+    if (!watchPartyId || !mongoose.isValidObjectId(watchPartyId)) {
+      return NextResponse.json({ error: 'Valid watch party ID is required' }, { status: 400 });
     }
 
-    // Find watch party
+    const safeDuration =
+      typeof duration === 'number' && Number.isFinite(duration) && duration >= 0
+        ? duration
+        : 0;
+    const isCompleted = Boolean(completed);
+
+    await connectDB();
+
     const watchParty = await WatchParty.findById(watchPartyId);
     if (!watchParty) {
       return NextResponse.json({ error: 'Watch party not found' }, { status: 404 });
     }
 
-    // Update participant's watch duration
+    // Only actual participants may submit completion or create WatchSession records.
     const participant = watchParty.participants.find(
-      (p: any) => p.userId.toString() === session.user.id
+      (p: any) => p.userId?.toString() === session.user.id
     );
 
-    if (participant) {
-      participant.watchDuration = (participant.watchDuration || 0) + (duration || 0);
-      participant.completed = completed || participant.completed;
+    if (!participant) {
+      return NextResponse.json(
+        { error: 'Not a participant in this watch party' },
+        { status: 403 }
+      );
     }
 
-    // If party is completed, update status
+    participant.watchDuration = (participant.watchDuration || 0) + safeDuration;
+    participant.completed = isCompleted || participant.completed;
+
+    // If all participants completed, update party status
     const allCompleted = watchParty.participants.every((p: any) => p.completed);
     if (allCompleted) {
       watchParty.status = 'completed';
@@ -162,22 +198,22 @@ export async function PATCH(request: NextRequest) {
       userId: session.user.id,
       circleId: watchParty.circleId,
       watchPartyId: watchParty._id,
-      duration: duration || 0,
-      completed: completed || false,
-      watchDate: new Date()
+      duration: safeDuration,
+      completed: isCompleted,
+      watchDate: new Date(),
     });
 
     await watchSession.save();
 
     // Update streak if completed (>= 30 minutes or completed movie)
-    if ((duration >= 30 || completed) && participant) {
+    if (safeDuration >= 30 || isCompleted) {
       await updateStreak(watchParty.circleId);
     }
 
     return NextResponse.json({
       success: true,
       watchParty,
-      streakUpdated: duration >= 30 || completed
+      streakUpdated: safeDuration >= 30 || isCompleted,
     });
 
   } catch (error: any) {
@@ -189,34 +225,51 @@ export async function PATCH(request: NextRequest) {
 // GET /api/watchparty - Get watch party details
 export async function GET(request: NextRequest) {
   try {
-    await connectDB();
     const session = await getServerSession(authOptions) as Session | null;
-    
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const { searchParams } = new URL(request.url);
     const roomCode = searchParams.get('roomCode');
-    
+
     if (!roomCode) {
       return NextResponse.json({ error: 'Room code is required' }, { status: 400 });
     }
-    
+
+    await connectDB();
+
     const watchParty = await WatchParty.findOne({
       roomCode,
-      status: 'active'
+      status: 'active',
     }).populate([
       { path: 'circleId' },
-      { path: 'participants.userId', select: 'name email image' }
+      { path: 'participants.userId', select: 'name image' },
     ]).lean();
 
     if (!watchParty) {
-      const WatchPartyRoom = mongoose.models.WatchPartyRoom || (await import("@/features/watch-party/models/WatchPartyRoom")).default;
-      const room = await WatchPartyRoom.findOne({ roomId: roomCode }).lean();
+      const WatchPartyRoom =
+        mongoose.models.WatchPartyRoom ||
+        (await import("@/features/watch-party/models/WatchPartyRoom")).default;
+      const room = (await WatchPartyRoom.findOne({
+        roomId: roomCode,
+        isActive: true,
+      }).lean()) as any;
 
       if (!room) {
         return NextResponse.json({ error: 'Watch party not found' }, { status: 404 });
+      }
+
+      const isHost = room.hostId?.toString() === session.user.id;
+      const isParticipant =
+        Array.isArray(room.participants) &&
+        room.participants.some((p: any) => p.userId?.toString() === session.user.id);
+
+      if (!isHost && !isParticipant) {
+        return NextResponse.json(
+          { error: 'Not authorized to access this watch party room' },
+          { status: 403 }
+        );
       }
 
       const media = await findRoomMediaDetails(room.movieId);
@@ -236,17 +289,18 @@ export async function GET(request: NextRequest) {
           participants: room.participants.map((p: any) => ({
             userId: p.userId,
             userName: p.userName,
-            userImage: p.userImage || ""
+            userImage: p.userImage || "",
           })),
-          videoUrl: media?.videoUrl || ""
-        }
+          videoUrl: media?.videoUrl || "",
+        },
       });
     }
 
     // Check if user is member of the circle
-    const isCircleMember = watchParty.circleId.members.some(
-      (m: any) => m.userId.toString() === session.user.id
-    );
+    const circle = watchParty.circleId as any;
+    const isCircleMember =
+      Boolean(circle && Array.isArray(circle.members)) &&
+      circle.members.some((m: any) => m.userId?.toString() === session.user.id);
 
     if (!isCircleMember) {
       return NextResponse.json({ error: 'Not authorized to join this watch party' }, { status: 403 });
@@ -308,7 +362,7 @@ function generateRoomCode(): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   let result = '';
   for (let i = 0; i < 6; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
+    result += chars.charAt(crypto.randomInt(chars.length));
   }
   return result;
 }

@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/features/authentication/services/auth';
 import connectDB from '@/lib/db';
 import Profile from '@/features/profile/models/Profile';
+import { verifyProfilePin } from '@/features/profile/services/pin';
 import { AVATAR_MAP } from '@/features/profile/utils/avatars';
 
 interface RouteParams {
@@ -32,8 +33,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     }
 
     const body = await req.json();
-    const allowedUpdates = ['name', 'avatarId', 'isKids', 'color', 'pin', 'maturityRating', 'language'];
-    const { name, avatarId, isKids, color, pin, maturityRating, language } = body;
+    const { name, avatarId, isKids, color, pin, currentPin, maturityRating, language } = body;
 
     // Validate name if changing
     if (name !== undefined) {
@@ -78,14 +78,33 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     
     // Add PIN and Maturity Rating updates
     if (pin !== undefined) {
-      if (pin && !/^\d{4}$/.test(pin)) {
+      if (pin !== null && pin !== '' && (typeof pin !== 'string' || !/^\d{4}$/.test(pin))) {
         return NextResponse.json(
           { success: false, error: 'PIN must be a 4-digit number' },
           { status: 400 }
         );
       }
-      profile.pin = pin || null;
-      profile.pinEnabled = !!pin;
+
+      // Require and verify existing PIN via shared helper before changing or removing it.
+      if (profile.pinEnabled && profile.pin) {
+        const verification = await verifyProfilePin(profile, currentPin, { wrongPinStatus: 403 });
+        if (!verification.ok) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: verification.error,
+              ...(verification.locked ? { locked: true, lockedUntil: verification.lockedUntil, remainingSeconds: verification.remainingSeconds } : {}),
+              ...(verification.attemptsRemaining !== undefined ? { attemptsRemaining: verification.attemptsRemaining } : {}),
+            },
+            { status: verification.status }
+          );
+        }
+      }
+
+      profile.pin = pin || undefined;
+      profile.pinEnabled = Boolean(pin);
+      profile.pinAttempts = 0;
+      profile.pinLockedUntil = null;
     }
 
     if (maturityRating !== undefined) {
@@ -105,8 +124,10 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
     await profile.save();
 
+    const profileObj = profile.toObject();
+    delete profileObj.pin;
     const serialized = {
-      ...profile.toObject(),
+      ...profileObj,
       _id: profile._id.toString(),
       createdAt: profile.createdAt.toISOString(),
       updatedAt: profile.updatedAt.toISOString(),
