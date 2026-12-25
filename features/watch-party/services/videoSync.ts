@@ -280,10 +280,9 @@ class VideoSyncManager {
    * Measure WebRTC bandwidth
    */
   private measureWebRTCBandwidth(): void {
-    // This would integrate with WebRTC stats API
-    // For now, using simulated values
-    this.metrics.bandwidth = Math.random() * 10 + 1; // 1-11 Mbps
-    this.metrics.latency = Math.random() * 200 + 50; // 50-250 ms
+    // No WebRTC stats source is connected yet; unavailable metrics stay at zero.
+    this.metrics.bandwidth = 0;
+    this.metrics.latency = 0;
   }
 
   /**

@@ -127,9 +127,8 @@ export async function PATCH(req: NextRequest) {
       case 'security':
         // Handle security settings with validation
         if (data.twoFactorEnabled && !settings.security.twoFactorEnabled) {
-          // TODO: Implement 2FA setup
           return NextResponse.json(
-            { success: false, error: 'Two-factor authentication not yet implemented' },
+            { error: 'Two-factor authentication is managed through your Google account.' },
             { status: 501 }
           );
         }

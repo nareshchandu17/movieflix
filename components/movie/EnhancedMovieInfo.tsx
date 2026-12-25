@@ -10,7 +10,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import { PieChart, Pie, Cell, ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip as RechartsTooltip } from "recharts";
 import "@/styles/movie-insights.css";
 import { MovieReactionsSection } from "../fan-reactions/MovieReactionsSection";
-import PremiumReactionClip from "../reaction/PremiumReactionClip";
 import CollectionPopup from "../collections/CollectionPopup";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useComments } from "@/lib/useComments";
@@ -21,6 +20,9 @@ import { getCsrfHeaders } from "@/lib/csrf-client";
 interface EnhancedMovieInfoProps {
     id: number;
 }
+
+const getDeterministicValue = (seed: number, salt: number) =>
+  ((Math.abs(seed) * 31 + salt * 17) % 100) / 100;
 
 const RepliesList = ({ movieId, parentId, session }: { movieId: string, parentId: string, session: any }) => {
     const { comments, reactToComment, deleteComment } = useComments(movieId, parentId, 'oldest');
@@ -44,14 +46,14 @@ const RepliesList = ({ movieId, parentId, session }: { movieId: string, parentId
                         </div>
                         <div className="flex items-center gap-4">
                             <button
-                                onClick={() => session ? reactToComment(reply.id, 'like') : alert('Login required')}
+                                onClick={() => session ? reactToComment(reply.id, 'like') : toast.error('Login required')}
                                 className={`flex items-center gap-1 text-xs transition-colors ${reply.isLiked ? 'text-red-400' : 'text-gray-400 hover:text-red-300'}`}
                             >
                                 <ThumbsUp className={`w-4 h-4 ${reply.isLiked ? 'fill-current' : ''}`} />
                                 <span>{reply.likes}</span>
                             </button>
                             <button
-                                onClick={() => session ? reactToComment(reply.id, 'dislike') : alert('Login required')}
+                                onClick={() => session ? reactToComment(reply.id, 'dislike') : toast.error('Login required')}
                                 className={`flex items-center gap-1 text-xs transition-colors ${reply.isDisliked ? 'text-red-400' : 'text-gray-400 hover:text-red-300'}`}
                             >
                                 <ThumbsDown className={`w-4 h-4 ${reply.isDisliked ? 'fill-current' : ''}`} />
@@ -229,11 +231,11 @@ const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
 
         // Calculate scene composition based on genres
         const sceneComposition: { name: string; value: number; color: string }[] = [
-            { name: 'Action', value: hasAction ? 35 + Math.random() * 20 : 5 + Math.random() * 10, color: '#FF2E63' },
-            { name: 'Drama', value: 25 + Math.random() * 15, color: '#8B5CF6' },
-            { name: 'Comedy', value: genres.some(g => g.name.toLowerCase().includes('comedy')) ? 15 + Math.random() * 10 : 5 + Math.random() * 5, color: '#F59E0B' },
-            { name: 'Romance', value: genres.some(g => g.name.toLowerCase().includes('romance')) ? 10 + Math.random() * 10 : 3 + Math.random() * 5, color: '#EC4899' },
-            { name: 'Dialogue', value: 20 + Math.random() * 10, color: '#22D3EE' },
+            { name: 'Action', value: hasAction ? 35 + getDeterministicValue(movie.id, 1) * 20 : 5 + getDeterministicValue(movie.id, 2) * 10, color: '#FF2E63' },
+            { name: 'Drama', value: 25 + getDeterministicValue(movie.id, 3) * 15, color: '#8B5CF6' },
+            { name: 'Comedy', value: genres.some(g => g.name.toLowerCase().includes('comedy')) ? 15 + getDeterministicValue(movie.id, 4) * 10 : 5 + getDeterministicValue(movie.id, 5) * 5, color: '#F59E0B' },
+            { name: 'Romance', value: genres.some(g => g.name.toLowerCase().includes('romance')) ? 10 + getDeterministicValue(movie.id, 6) * 10 : 3 + getDeterministicValue(movie.id, 7) * 5, color: '#EC4899' },
+            { name: 'Dialogue', value: 20 + getDeterministicValue(movie.id, 8) * 10, color: '#22D3EE' },
         ];
 
         // Normalize percentages to sum to 100
@@ -299,7 +301,7 @@ const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
 
     const handleReportComment = (commentId: string) => {
         if (!session) return toast.error("Please log in to report");
-        alert('Comment reported. Thank you for helping keep our community safe.');
+        toast.success('Comment reported. Thank you for helping keep our community safe.');
     };
 
     const handleReplyToggle = (commentId: string) => {
@@ -1695,7 +1697,7 @@ const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
                                                 <ResponsiveContainer width="100%" height="100%">
                                                     <AreaChart data={Array.from({ length: 50 }, (_, i) => ({
                                                         time: i * 2,
-                                                        energy: 20 + Math.random() * 60 + Math.sin(i / 5) * 20,
+                                                        energy: 20 + getDeterministicValue(movieData?.id ?? id, i) * 60 + Math.sin(i / 5) * 20,
                                                     }))}>
                                                         <defs>
                                                             <linearGradient id="energyGradient" x1="0" y1="0" x2="1" y2="0">
@@ -2246,8 +2248,7 @@ const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
             </div>
 
             {/* Reaction Modal */}
-            <PremiumReactionClip />
-        </div>
+              </div>
     );
 };
 

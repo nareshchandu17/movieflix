@@ -330,12 +330,14 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
     if (isComedy) toneTags.push('Feel-Good');
     if (toneTags.length === 0) toneTags.push('Dramatic');
 
+    const getStableValue = (salt: number) => ((Math.abs(series.id) * 31 + salt * 17) % 100) / 100;
+
     // Genre Distribution including Cliffhangers
     const genreDistribution = [
-      { name: 'Action', value: isAction ? 30 + Math.random() * 10 : 10 + Math.random() * 5, color: '#FF2E63' },
-      { name: 'Drama', value: 40 + Math.random() * 20, color: '#8B5CF6' },
-      { name: 'Dialogue', value: 20 + Math.random() * 10, color: '#22D3EE' },
-      { name: 'Cliffhangers', value: isThriller ? 15 + Math.random() * 5 : 5 + Math.random() * 5, color: '#F59E0B' },
+      { name: 'Action', value: isAction ? 30 + getStableValue(1) * 10 : 10 + getStableValue(2) * 5, color: '#FF2E63' },
+      { name: 'Drama', value: 40 + getStableValue(3) * 20, color: '#8B5CF6' },
+      { name: 'Dialogue', value: 20 + getStableValue(4) * 10, color: '#22D3EE' },
+      { name: 'Cliffhangers', value: isThriller ? 15 + getStableValue(5) * 5 : 5 + getStableValue(6) * 5, color: '#F59E0B' },
     ];
 
     // Normalize percentages
@@ -345,7 +347,7 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
     // Simulated Engagement Curve
     const engagementCurve = Array.from({ length: Math.min(8, series.number_of_episodes || 8) }).map((_, i) => ({
       name: `E${i + 1}`,
-      value: 60 + Math.random() * 40
+      value: 60 + getStableValue(i + 7) * 40
     }));
 
     // Bingeability Score
@@ -361,7 +363,7 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
       genreDistribution,
       engagementCurve,
       bingeabilityScore,
-      dropOffEpisode: 3 + Math.floor(Math.random() * 2),
+      dropOffEpisode: 3 + Math.floor(getStableValue(20) * 2),
       cliffhangerDensity: isThriller ? 'High' : 'Moderate'
     };
   };
@@ -381,11 +383,11 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
       });
 
       // Create episodes with progress
-      const episodesWithProgress: EpisodeWithProgress[] = details.episodes.map((episode, index) => ({
+      const episodesWithProgress: EpisodeWithProgress[] = details.episodes.map((episode) => ({
         episode,
-        progress: Math.random() * 100, // Simulated progress
-        isWatched: Math.random() > 0.3, // Simulated watched status
-        isCurrent: index === 3 // Simulated current episode
+        progress: 0,
+        isWatched: false,
+        isCurrent: false
       }));
 
       setEpisodes(episodesWithProgress);

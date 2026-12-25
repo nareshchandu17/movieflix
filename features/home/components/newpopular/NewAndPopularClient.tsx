@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import HeroSpotlight from "./HeroSpotlight";
 import FilterBar from "./FilterBar";
@@ -128,8 +129,8 @@ const NewAndPopularClient = () => {
   const calculateMatchPercentage = (media: TMDBMovie | TMDBTVShow) => {
     const baseScore = media.vote_average * 10;
     const popularityBoost = Math.min(media.popularity / 100, 20);
-    const randomFactor = Math.random() * 10;
-    return Math.min(Math.floor(baseScore + popularityBoost + randomFactor), 99);
+    const stableVariation = ((Math.abs(media.id) * 31 + 17) % 100) / 100;
+    return Math.min(Math.floor(baseScore + popularityBoost + stableVariation * 10), 99);
   };
 
   const fetchMediaData = useCallback(async () => {
@@ -238,7 +239,7 @@ const NewAndPopularClient = () => {
 
     } catch (error: any) {
       console.error("[NewAndPopular] Error fetching media:", error);
-      alert(`[NewAndPopular] Error: ${error?.message || String(error)}`);
+      toast.error(`[NewAndPopular] Error: ${error?.message || String(error)}`);
     } finally {
       setIsLoading(false);
     }
@@ -321,8 +322,9 @@ const NewAndPopularClient = () => {
         }))
         .sort((a, b) => (b as any).aiScore - (a as any).aiScore);
     } else {
-      // Random shuffle for variety
-      filtered = filtered.sort(() => Math.random() - 0.5);
+      // Deterministic shuffle preserves variety without changing between renders.
+      const getStableOrderKey = (item: TMDBMovie | TMDBTVShow) => (Math.abs(item.id) * 31) % 997;
+      filtered = filtered.sort((a, b) => getStableOrderKey(a) - getStableOrderKey(b) || a.id - b.id);
     }
 
     return filtered;
