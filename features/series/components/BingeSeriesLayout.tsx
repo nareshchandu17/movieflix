@@ -2,10 +2,10 @@
 import React, { useEffect, useState, useRef } from "react";
 import { TMDBTVDetail, TMDBCast, TMDBCrew, TMDBTVShow, TMDBSeason, TMDBSeasonDetail, TMDBEpisodeDetail } from "@/lib/types";
 import { api } from "@/lib/api";
-import { Play, Share2, Download, Plus, ChevronLeft, ChevronRight, Star, Calendar, Clock, ThumbsUp, MessageCircle, Film, Globe, DollarSign, TrendingUp, AlertTriangle, Heart, BarChart3, Zap, Users, Eye, Shield, ThumbsDown, Reply, Flag, Clapperboard, Info, Coins, Bot, Moon, RotateCcw, LayoutGrid, Tv, PlayCircle, Info as InfoIcon, ChevronDown, Filter, ArrowUpDown, Brain, Coffee, HeartHandshake, Sparkles, Stars, Check } from "lucide-react";
+import { Play, Share2, Download, Plus, ChevronLeft, ChevronRight, Star, Calendar, Clock, Film, Globe, TrendingUp, Zap, Users, Eye, Clapperboard, Info, Bot, RotateCcw, LayoutGrid, Tv, PlayCircle, ChevronDown, Filter, ArrowUpDown, Brain, Coffee, HeartHandshake, Sparkles, Stars, Check } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useProfileContext } from "@/contexts/ProfileContext";
+
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import { PieChart, Pie, Cell, ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
@@ -14,6 +14,7 @@ import CollectionPopup from "./collections/CollectionPopup";
 import DetailedNarrativeMap from "./series/DetailedNarrativeMap";
 import { useSession } from "next-auth/react";
 import { getCsrfHeaders } from "@/lib/csrf-client";
+import MovieComments from "@/features/movie/components/movie/MovieComments";
 
 interface BingeSeriesInfoProps {
   id: number;
@@ -281,7 +282,6 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
   });
   const [scenes, setScenes] = useState<Array<{ url: string, title: string, duration: string, description: string, videoId: string, thumbnail: string }>>([]);
   const [showShareMenu, setShowShareMenu] = useState(false);
-  const [sortBy, setSortBy] = useState<'latest' | 'oldest' | 'popular'>('latest');
   const [episodeSortOrder, setEpisodeSortOrder] = useState<'asc' | 'desc'>('asc');
   const [showSeasonDropdown, setShowSeasonDropdown] = useState(false);
   const [showNarrativeMap, setShowNarrativeMap] = useState(false);
@@ -363,188 +363,6 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
       dropOffEpisode: 3 + Math.floor(Math.random() * 2),
       cliffhangerDensity: isThriller ? 'High' : 'Moderate'
     };
-  };
-
-  // Comments interface
-  interface Comment {
-    id: number;
-    user: string;
-    avatar: string;
-    time: string;
-    rating: number;
-    content: string;
-    likes: number;
-    dislikes: number;
-    replies: Comment[];
-    replyCount: number;
-    isLiked: boolean;
-    isDisliked: boolean;
-    episode?: string;
-  }
-
-  const [comments, setComments] = useState<Comment[]>([
-    {
-      id: 1,
-      user: 'Emma Thompson',
-      avatar: 'ET',
-      time: '3 days ago',
-      rating: 4.9,
-      content: 'This series is absolutely phenomenal! The character development throughout the seasons is incredible. Each episode leaves you wanting more.',
-      likes: 32,
-      dislikes: 1,
-      replies: [],
-      replyCount: 4,
-      isLiked: false,
-      isDisliked: false,
-      episode: 'S2E5'
-    },
-    {
-      id: 2,
-      user: 'David Kim',
-      avatar: 'DK',
-      time: '1 week ago',
-      rating: 4.5,
-      content: 'Binge-watched the entire series in a weekend! The plot twists and character arcs are brilliantly crafted.',
-      likes: 21,
-      dislikes: 2,
-      replies: [],
-      replyCount: 2,
-      isLiked: true,
-      isDisliked: false,
-      episode: 'S1E8'
-    }
-  ]);
-  const [showCommentInput, setShowCommentInput] = useState(false);
-  const [commentFilter, setCommentFilter] = useState<'all' | 'episode' | 'popular'>('all');
-  const [newComment, setNewComment] = useState('');
-  const [expandedComments, setExpandedComments] = useState<number[]>([]);
-  const [replyingTo, setReplyingTo] = useState<number | null>(null);
-  const [replyText, setReplyText] = useState<{ [key: number]: string }>({});
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-
-  // Comment functionality handlers
-  const handlePostComment = () => {
-    if (newComment.trim()) {
-      const comment: Comment = {
-        id: comments.length + 1,
-        user: 'You',
-        avatar: 'ME',
-        time: 'Just now',
-        rating: 0,
-        content: newComment,
-        likes: 0,
-        dislikes: 0,
-        replies: [],
-        replyCount: 0,
-        isLiked: false,
-        isDisliked: false,
-        episode: `S${selectedSeason}E${currentEpisode?.episode.episode_number || 1}`
-      };
-      setComments([comment, ...comments]);
-      setNewComment('');
-      setShowCommentInput(false);
-      toast.success('Comment posted!');
-    }
-  };
-
-  const handleLikeComment = (commentId: number) => {
-    setComments(comments.map(comment => {
-      if (comment.id === commentId) {
-        const wasLiked = comment.isLiked;
-        const wasDisliked = comment.isDisliked;
-
-        if (wasLiked) {
-          return { ...comment, isLiked: false, likes: comment.likes - 1 };
-        } else if (wasDisliked) {
-          return { ...comment, isLiked: true, isDisliked: false, likes: comment.likes + 1, dislikes: comment.dislikes - 1 };
-        } else {
-          return { ...comment, isLiked: true, likes: comment.likes + 1 };
-        }
-      }
-      return comment;
-    }));
-  };
-
-  const handleDislikeComment = (commentId: number) => {
-    setComments(comments.map(comment => {
-      if (comment.id === commentId) {
-        const wasLiked = comment.isLiked;
-        const wasDisliked = comment.isDisliked;
-
-        if (wasDisliked) {
-          return { ...comment, isDisliked: false, dislikes: comment.dislikes - 1 };
-        } else if (wasLiked) {
-          return { ...comment, isLiked: false, isDisliked: true, likes: comment.likes - 1, dislikes: comment.dislikes + 1 };
-        } else {
-          return { ...comment, isDisliked: true, dislikes: comment.dislikes + 1 };
-        }
-      }
-      return comment;
-    }));
-  };
-
-  const handleReplyToggle = (commentId: number) => {
-    setExpandedComments(prev =>
-      prev.includes(commentId)
-        ? prev.filter(id => id !== commentId)
-        : [...prev, commentId]
-    );
-  };
-
-  const handleReplyChange = (commentId: number, text: string) => {
-    setReplyText(prev => ({ ...prev, [commentId]: text }));
-  };
-
-  const handlePostReply = (parentCommentId: number) => {
-    if (replyText[parentCommentId]?.trim()) {
-      const newReply: Comment = {
-        id: Date.now(),
-        user: 'You',
-        avatar: 'ME',
-        time: 'Just now',
-        rating: 0,
-        content: replyText[parentCommentId]!,
-        likes: 0,
-        dislikes: 0,
-        replies: [],
-        replyCount: 0,
-        isLiked: false,
-        isDisliked: false
-      };
-
-      setComments(comments.map(comment =>
-        comment.id === parentCommentId
-          ? {
-            ...comment,
-            replies: [...(comment.replies || []), newReply],
-            replyCount: (comment.replyCount || 0) + 1
-          }
-          : comment
-      ));
-
-      setReplyText(prev => ({ ...prev, [parentCommentId]: '' }));
-      setReplyingTo(null);
-      toast.success('Reply posted!');
-    }
-  };
-
-  const handleSortComments = (sortType: string) => {
-    setSortBy(sortType as 'latest' | 'oldest' | 'popular');
-    let sortedComments = [...comments];
-
-    switch (sortType) {
-      case 'popular':
-        sortedComments.sort((a, b) => b.likes - a.likes);
-        break;
-      case 'latest':
-        sortedComments.sort((a, b) => b.id - a.id);
-        break;
-      case 'oldest':
-        sortedComments.sort((a, b) => a.id - b.id);
-        break;
-    }
-
-    setComments(sortedComments);
   };
 
   // Fetch season details
@@ -1882,212 +1700,13 @@ const BingeSeriesInfo = ({ id }: BingeSeriesInfoProps) => {
         <div className="container mx-auto px-4">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
 
-            {/* YouTube Style Comments (65%) */}
+            {/* Persistent community discussions */}
             <div className="lg:col-span-8">
-              <div className="flex items-center justify-between mb-8">
-                <div className="flex items-center gap-3">
-                  <div className="p-3 bg-gradient-to-br from-red-600/20 to-orange-600/20 rounded-2xl border border-red-500/30">
-                    <MessageCircle className="w-6 h-6 text-red-500" />
-                  </div>
-                  <div>
-                    <h2 className="text-2xl font-bold text-white tracking-tight">Community Discussions</h2>
-                    <p className="text-sm text-gray-400">Join the conversation with {comments.length} other fans</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-4">
-                  {/* Sorting */}
-                  <div className="relative dropdown-container">
-                    <button
-                      onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                      className="flex items-center gap-2 px-4 py-2 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 transition-all"
-                    >
-                      <ArrowUpDown className="w-4 h-4 text-gray-400" />
-                      <span className="text-sm font-medium">Sort by</span>
-                      <ChevronDown className={`w-4 h-4 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} />
-                    </button>
-
-                    {isDropdownOpen && (
-                      <div className="absolute right-0 mt-2 w-48 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-2xl z-50 overflow-hidden">
-                        {[
-                          { id: 'popular', label: 'Top Comments' },
-                          { id: 'latest', label: 'Newest First' },
-                          { id: 'oldest', label: 'Oldest First' },
-                        ].map((option) => (
-                          <button
-                            key={option.id}
-                            onClick={() => {
-                              handleSortComments(option.id);
-                              setIsDropdownOpen(false);
-                            }}
-                            className="w-full px-4 py-3 text-left text-sm hover:bg-white/5 transition-colors"
-                          >
-                            {option.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Comment Input */}
-              <div className="flex gap-4 mb-10 bg-white/5 p-6 rounded-2xl border border-white/10">
-                <div className="w-12 h-12 rounded-full bg-gradient-to-br from-red-600 to-orange-600 flex items-center justify-center flex-shrink-0 shadow-lg">
-                  <span className="text-white font-bold">ME</span>
-                </div>
-                <div className="flex-1">
-                  <textarea
-                    value={newComment}
-                    onChange={(e) => setNewComment(e.target.value)}
-                    placeholder="Share your thoughts on the series..."
-                    className="w-full bg-transparent text-white border-b border-white/10 focus:border-red-500 focus:outline-none placeholder-gray-500 text-lg py-1 transition-all resize-none overflow-hidden"
-                    rows={1}
-                    onInput={(e) => {
-                      const target = e.target as HTMLTextAreaElement;
-                      target.style.height = 'auto';
-                      target.style.height = `${target.scrollHeight}px`;
-                    }}
-                  />
-                  {newComment.trim() && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="flex justify-end gap-3 mt-4"
-                    >
-                      <button
-                        onClick={() => setNewComment('')}
-                        className="px-6 py-2 text-sm font-medium text-gray-400 hover:text-white transition-colors"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        onClick={handlePostComment}
-                        className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white rounded-full text-sm font-bold transition-all shadow-lg hover:shadow-red-600/30"
-                      >
-                        Comment
-                      </button>
-                    </motion.div>
-                  )}
-                </div>
-              </div>
-
-              {/* Comments List */}
-              <div className="space-y-8">
-                {comments.map((comment) => (
-                  <div key={comment.id} className="group">
-                    <div className="flex gap-4">
-                      <div className="w-12 h-12 rounded-full bg-gradient-to-br from-gray-700 to-gray-900 flex items-center justify-center flex-shrink-0 border border-white/10">
-                        <span className="text-white font-bold">{comment.avatar}</span>
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex items-center justify-between mb-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-white">{comment.user}</span>
-                            <span className="text-xs text-gray-500">{comment.time}</span>
-                            {comment.episode && (
-                              <span className="px-2 py-0.5 bg-red-500/10 text-red-500 text-[10px] font-bold rounded-md uppercase border border-red-500/20">
-                                {comment.episode}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <p className="text-gray-300 leading-relaxed mb-3">{comment.content}</p>
-                        <div className="flex items-center gap-6">
-                          <div className="flex items-center gap-4">
-                            <button
-                              onClick={() => handleLikeComment(comment.id)}
-                              className={`flex items-center gap-1.5 text-xs font-bold transition-colors ${comment.isLiked ? 'text-red-500' : 'text-gray-500 hover:text-gray-300'}`}
-                            >
-                              <ThumbsUp className={`w-4 h-4 ${comment.isLiked ? 'fill-current' : ''}`} />
-                              <span>{comment.likes}</span>
-                            </button>
-                            <button
-                              onClick={() => handleDislikeComment(comment.id)}
-                              className={`flex items-center gap-1.5 text-xs font-bold transition-colors ${comment.isDisliked ? 'text-red-500' : 'text-gray-500 hover:text-gray-300'}`}
-                            >
-                              <ThumbsDown className={`w-4 h-4 ${comment.isDisliked ? 'fill-current' : ''}`} />
-                            </button>
-                          </div>
-                          <button
-                            onClick={() => handleReplyToggle(comment.id)}
-                            className="text-xs font-bold text-gray-500 hover:text-white transition-colors"
-                          >
-                            REPLY
-                          </button>
-                        </div>
-
-                        {/* Replies */}
-                        {comment.replyCount > 0 && (
-                          <div className="mt-4">
-                            <button
-                              onClick={() => handleReplyToggle(comment.id)}
-                              className="flex items-center gap-2 text-xs font-bold text-blue-500 hover:text-blue-400"
-                            >
-                              <ChevronDown className={`w-4 h-4 transition-transform ${expandedComments.includes(comment.id) ? 'rotate-180' : ''}`} />
-                              {expandedComments.includes(comment.id) ? 'Hide' : 'Show'} {comment.replyCount} {comment.replyCount === 1 ? 'reply' : 'replies'}
-                            </button>
-
-                            <AnimatePresence>
-                              {expandedComments.includes(comment.id) && (
-                                <motion.div
-                                  initial={{ opacity: 0, height: 0 }}
-                                  animate={{ opacity: 1, height: 'auto' }}
-                                  exit={{ opacity: 0, height: 0 }}
-                                  className="overflow-hidden"
-                                >
-                                  <div className="pl-6 border-l-2 border-white/5 mt-4 space-y-6">
-                                    {/* Reply Input */}
-                                    <div className="flex gap-3">
-                                      <div className="w-8 h-8 rounded-full bg-red-600 flex items-center justify-center flex-shrink-0">
-                                        <span className="text-white text-[10px] font-bold">ME</span>
-                                      </div>
-                                      <div className="flex-1">
-                                        <input
-                                          value={replyText[comment.id] || ''}
-                                          onChange={(e) => handleReplyChange(comment.id, e.target.value)}
-                                          placeholder="Add a reply..."
-                                          className="w-full bg-transparent border-b border-white/10 focus:border-red-500 focus:outline-none text-sm py-1 text-white"
-                                        />
-                                        {(replyText[comment.id] || '').trim() && (
-                                          <div className="flex justify-end gap-2 mt-2">
-                                            <button
-                                              onClick={() => handlePostReply(comment.id)}
-                                              className="px-4 py-1.5 bg-red-600 text-white rounded-full text-xs font-bold"
-                                            >
-                                              Reply
-                                            </button>
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-
-                                    {/* Cached Replies Display */}
-                                    {comment.replies.map((reply) => (
-                                      <div key={reply.id} className="flex gap-3">
-                                        <div className="w-8 h-8 rounded-full bg-gray-800 flex items-center justify-center flex-shrink-0 border border-white/10">
-                                          <span className="text-white text-[10px] font-bold">{reply.avatar}</span>
-                                        </div>
-                                        <div>
-                                          <div className="flex items-center gap-2 mb-1">
-                                            <span className="font-bold text-white text-xs">{reply.user}</span>
-                                            <span className="text-[10px] text-gray-500">{reply.time}</span>
-                                          </div>
-                                          <p className="text-gray-400 text-sm">{reply.content}</p>
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </motion.div>
-                              )}
-                            </AnimatePresence>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <MovieComments
+                contentId={id}
+                mediaType="tv"
+                title="Community Discussions"
+              />
             </div>
 
             {/* Featured Scenes (35%) */}

@@ -1,390 +1,546 @@
 "use client";
-import React, { useState } from "react";
-import { ThumbsUp, ThumbsDown, MessageCircle, Reply, Flag } from "lucide-react";
-import { motion } from "framer-motion";
 
-interface Comment {
+import React, { useEffect, useState } from "react";
+import { MessageCircle, Reply, ThumbsDown, ThumbsUp } from "lucide-react";
+import { getCsrfHeaders } from "@/lib/csrf-client";
+
+type ReactionType = "like" | "dislike";
+
+interface CommentDto {
   id: string;
-  user: string;
+  movieId: string;
+  parentId: string | null;
+  author: string;
   avatar: string;
-  time: string;
-  rating: number;
-  content: string;
+  text: string;
   likes: number;
   dislikes: number;
-  replies: Comment[];
-  replyCount: number;
   isLiked: boolean;
   isDisliked: boolean;
+  replyCount: number;
+  isDeleted: boolean;
+  createdAt: string;
+  createdAtRelative: string;
+  isOwnComment: boolean;
+}
+
+interface CommentsApiResponse {
+  comments?: CommentDto[];
+  comment?: CommentDto;
+  message?: string;
 }
 
 interface MovieCommentsProps {
-  movieId: number;
+  // Keep movieId for existing movie-detail callers.
+  movieId?: number;
+  contentId?: string | number;
+  mediaType?: "movie" | "tv";
+  title?: string;
 }
 
-const MovieComments: React.FC<MovieCommentsProps> = ({ movieId }) => {
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [newComment, setNewComment] = useState('');
-  const [expandedComments, setExpandedComments] = useState<string[]>([]);
-  const [replyingTo, setReplyingTo] = useState<string | null>(null);
-  const [replyText, setReplyText] = useState<{ [key: string]: string }>({});
+async function readApiResponse(
+  response: Response,
+  fallbackMessage: string
+): Promise<CommentsApiResponse> {
+  const payload = (await response.json().catch(() => null)) as CommentsApiResponse | null;
 
-  // Fetch comments from API
-  React.useEffect(() => {
+  if (!response.ok) {
+    throw new Error(payload?.message || fallbackMessage);
+  }
+
+  return payload || {};
+}
+
+function getErrorMessage(error: unknown, fallbackMessage: string): string {
+  return error instanceof Error && error.message ? error.message : fallbackMessage;
+}
+
+function getCommentTime(comment: CommentDto): string {
+  return comment.createdAtRelative || new Date(comment.createdAt).toLocaleDateString();
+}
+
+function toggleReaction(comment: CommentDto, type: ReactionType): CommentDto {
+  if (type === "like") {
+    if (comment.isLiked) {
+      return { ...comment, isLiked: false, likes: Math.max(0, comment.likes - 1) };
+    }
+
+    return {
+      ...comment,
+      isLiked: true,
+      isDisliked: false,
+      likes: comment.likes + 1,
+      dislikes: comment.isDisliked ? Math.max(0, comment.dislikes - 1) : comment.dislikes,
+    };
+  }
+
+  if (comment.isDisliked) {
+    return { ...comment, isDisliked: false, dislikes: Math.max(0, comment.dislikes - 1) };
+  }
+
+  return {
+    ...comment,
+    isLiked: false,
+    isDisliked: true,
+    likes: comment.isLiked ? Math.max(0, comment.likes - 1) : comment.likes,
+    dislikes: comment.dislikes + 1,
+  };
+}
+
+const MovieComments: React.FC<MovieCommentsProps> = ({
+  movieId,
+  contentId,
+  mediaType = "movie",
+  title = "Comments",
+}) => {
+  const resolvedContentId = contentId ?? movieId;
+  // The comments API accepts contentId only. Namespace TV identifiers so a
+  // movie and series with the same TMDB numeric ID cannot share a thread.
+  const apiContentId =
+    resolvedContentId === undefined
+      ? ""
+      : mediaType === "tv"
+        ? "tv:" + String(resolvedContentId)
+        : String(resolvedContentId);
+
+  const [comments, setComments] = useState<CommentDto[]>([]);
+  const [repliesByParent, setRepliesByParent] = useState<Record<string, CommentDto[]>>({});
+  const [loadedReplyIds, setLoadedReplyIds] = useState<string[]>([]);
+  const [expandedCommentIds, setExpandedCommentIds] = useState<string[]>([]);
+  const [loadingReplyIds, setLoadingReplyIds] = useState<string[]>([]);
+  const [pendingReactionIds, setPendingReactionIds] = useState<string[]>([]);
+  const [replyText, setReplyText] = useState<Record<string, string>>({});
+  const [newComment, setNewComment] = useState("");
+  const [sort, setSort] = useState<"newest" | "top" | "oldest">("newest");
+  const [isLoading, setIsLoading] = useState(true);
+  const [isPosting, setIsPosting] = useState(false);
+  const [postingReplyTo, setPostingReplyTo] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isCurrentRequest = true;
+
     const fetchComments = async () => {
+      setIsLoading(true);
+      setErrorMessage(null);
+      setRepliesByParent({});
+      setLoadedReplyIds([]);
+      setExpandedCommentIds([]);
+
+      if (!apiContentId) {
+        setComments([]);
+        setErrorMessage("Comments are unavailable for this item.");
+        setIsLoading(false);
+        return;
+      }
+
       try {
-        const response = await fetch(`/api/comments?contentId=${movieId}`);
-        if (response.ok) {
-          const data = await response.json();
-          // Transform API response to match component interface
-          const transformedComments = data.comments.map((comment: any) => ({
-            id: comment._id,
-            user: comment.userId?.name || 'Anonymous',
-            avatar: comment.userId?.avatar?.[0] || 'A',
-            time: new Date(comment.createdAt).toLocaleDateString(),
-            rating: 0, // API doesn't have rating
-            content: comment.text,
-            likes: comment.likesCount || 0,
-            dislikes: comment.dislikesCount || 0,
-            replies: comment.replies?.map((reply: any) => ({
-              id: reply._id,
-              user: reply.userId?.name || 'Anonymous',
-              avatar: reply.userId?.avatar?.[0] || 'A',
-              time: new Date(reply.createdAt).toLocaleDateString(),
-              rating: 0,
-              content: reply.text,
-              likes: reply.likesCount || 0,
-              dislikes: reply.dislikesCount || 0,
-              replies: [],
-              replyCount: 0,
-              isLiked: false,
-              isDisliked: false,
-            })) || [],
-            replyCount: comment.replies?.length || 0,
-            isLiked: false,
-            isDisliked: false,
-          }));
-          setComments(transformedComments);
+        const params = new URLSearchParams({
+          contentId: apiContentId,
+          sort,
+        });
+        const response = await fetch("/api/comments?" + params.toString());
+        const payload = await readApiResponse(response, "Failed to load comments.");
+
+        if (isCurrentRequest) {
+          setComments(Array.isArray(payload.comments) ? payload.comments : []);
         }
       } catch (error) {
-        console.error('Failed to fetch comments:', error);
+        if (isCurrentRequest) {
+          setComments([]);
+          setErrorMessage(getErrorMessage(error, "Failed to load comments."));
+        }
       } finally {
-        setIsLoading(false);
+        if (isCurrentRequest) {
+          setIsLoading(false);
+        }
       }
     };
 
-    fetchComments();
-  }, [movieId]);
+    void fetchComments();
+
+    return () => {
+      isCurrentRequest = false;
+    };
+  }, [apiContentId, sort]);
+
+  const updateComment = (commentId: string, updatedComment: CommentDto) => {
+    setComments((current) =>
+      current.map((comment) => (comment.id === commentId ? updatedComment : comment))
+    );
+
+    setRepliesByParent((current) => {
+      let didUpdate = false;
+      const next: Record<string, CommentDto[]> = {};
+
+      Object.entries(current).forEach(([parentId, replies]) => {
+        next[parentId] = replies.map((reply) => {
+          if (reply.id === commentId) {
+            didUpdate = true;
+            return updatedComment;
+          }
+          return reply;
+        });
+      });
+
+      return didUpdate ? next : current;
+    });
+  };
 
   const handlePostComment = async () => {
-    if (!newComment.trim()) return;
+    const text = newComment.trim();
+    if (!text || !apiContentId || isPosting) return;
+
+    setIsPosting(true);
+    setErrorMessage(null);
 
     try {
-      const response = await fetch('/api/comments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const response = await fetch("/api/comments", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...getCsrfHeaders(),
+        },
         body: JSON.stringify({
-          contentId: movieId,
-          text: newComment,
+          contentId: apiContentId,
+          text,
         }),
       });
+      const payload = await readApiResponse(response, "Failed to post comment.");
+      const createdComment = payload.comment;
 
-      if (response.ok) {
-        const result = await response.json();
-        const transformedComment = {
-          id: result.comment._id,
-          user: result.comment.userId?.name || 'Anonymous',
-          avatar: result.comment.userId?.avatar?.[0] || 'A',
-          time: new Date(result.comment.createdAt).toLocaleDateString(),
-          rating: 0,
-          content: result.comment.text,
-          likes: result.comment.likesCount || 0,
-          dislikes: result.comment.dislikesCount || 0,
-          replies: [],
-          replyCount: 0,
-          isLiked: false,
-          isDisliked: false,
-        };
-        setComments([transformedComment, ...comments]);
-        setNewComment('');
+      if (!createdComment?.id) {
+        throw new Error("The server returned an invalid comment response.");
       }
+
+      setComments((current) => [createdComment, ...current]);
+      setNewComment("");
     } catch (error) {
-      console.error('Failed to post comment:', error);
+      setErrorMessage(getErrorMessage(error, "Failed to post comment."));
+    } finally {
+      setIsPosting(false);
     }
   };
 
-  const handleLikeComment = (commentId: string) => {
-    setComments(comments.map(comment => {
-      if (comment.id === commentId) {
-        const wasLiked = comment.isLiked;
-        const wasDisliked = comment.isDisliked;
-        
-        if (wasLiked) {
-          return { ...comment, isLiked: false, likes: comment.likes - 1 };
-        } else if (wasDisliked) {
-          return { ...comment, isLiked: true, isDisliked: false, likes: comment.likes + 1, dislikes: comment.dislikes - 1 };
-        } else {
-          return { ...comment, isLiked: true, likes: comment.likes + 1 };
-        }
-      }
-      return comment;
-    }));
-  };
+  const handleToggleReplies = async (parentId: string) => {
+    const isExpanded = expandedCommentIds.includes(parentId);
 
-  const handleDislikeComment = (commentId: string) => {
-    setComments(comments.map(comment => {
-      if (comment.id === commentId) {
-        const wasLiked = comment.isLiked;
-        const wasDisliked = comment.isDisliked;
-        
-        if (wasDisliked) {
-          return { ...comment, isDisliked: false, dislikes: comment.dislikes - 1 };
-        } else if (wasLiked) {
-          return { ...comment, isLiked: false, isDisliked: true, likes: comment.likes - 1, dislikes: comment.dislikes + 1 };
-        } else {
-          return { ...comment, isDisliked: true, dislikes: comment.dislikes + 1 };
-        }
-      }
-      return comment;
-    }));
-  };
+    if (isExpanded) {
+      setExpandedCommentIds((current) => current.filter((id) => id !== parentId));
+      return;
+    }
 
-  const handleReplyToggle = (commentId: string) => {
-    setExpandedComments(prev => 
-      prev.includes(commentId) 
-        ? prev.filter(id => id !== commentId)
-        : [...prev, commentId]
-    );
-  };
+    setExpandedCommentIds((current) => [...current, parentId]);
 
-  const handlePostReply = async (parentCommentId: string) => {
-    if (!replyText[parentCommentId]?.trim()) return;
+    if (loadedReplyIds.includes(parentId) || loadingReplyIds.includes(parentId)) {
+      return;
+    }
+
+    setLoadingReplyIds((current) => [...current, parentId]);
+    setErrorMessage(null);
 
     try {
-      const response = await fetch('/api/comments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const params = new URLSearchParams({
+        contentId: apiContentId,
+        parentId,
+        sort: "newest",
+      });
+      const response = await fetch("/api/comments?" + params.toString());
+      const payload = await readApiResponse(response, "Failed to load replies.");
+
+      setRepliesByParent((current) => ({
+        ...current,
+        [parentId]: Array.isArray(payload.comments) ? payload.comments : [],
+      }));
+      setLoadedReplyIds((current) => [...current, parentId]);
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, "Failed to load replies."));
+    } finally {
+      setLoadingReplyIds((current) => current.filter((id) => id !== parentId));
+    }
+  };
+
+  const handlePostReply = async (parentId: string) => {
+    const text = (replyText[parentId] || "").trim();
+    if (!text || !apiContentId || postingReplyTo) return;
+
+    setPostingReplyTo(parentId);
+    setErrorMessage(null);
+
+    try {
+      const response = await fetch("/api/comments", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...getCsrfHeaders(),
+        },
         body: JSON.stringify({
-          contentId: movieId,
-          text: replyText[parentCommentId],
-          parentCommentId,
+          contentId: apiContentId,
+          text,
+          parentId,
         }),
       });
+      const payload = await readApiResponse(response, "Failed to post reply.");
+      const createdReply = payload.comment;
 
-      if (response.ok) {
-        const result = await response.json();
-        const transformedReply = {
-          id: result.comment._id,
-          user: result.comment.userId?.name || 'Anonymous',
-          avatar: result.comment.userId?.avatar?.[0] || 'A',
-          time: new Date(result.comment.createdAt).toLocaleDateString(),
-          rating: 0,
-          content: result.comment.text,
-          likes: result.comment.likesCount || 0,
-          dislikes: result.comment.dislikesCount || 0,
-          replies: [],
-          replyCount: 0,
-          isLiked: false,
-          isDisliked: false,
-        };
-        
-        setComments(comments.map(comment => 
-          comment.id === parentCommentId 
-            ? { 
-                ...comment, 
-                replies: [...(comment.replies || []), transformedReply],
-                replyCount: (comment.replyCount || 0) + 1
-              }
+      if (!createdReply?.id) {
+        throw new Error("The server returned an invalid reply response.");
+      }
+
+      setRepliesByParent((current) => ({
+        ...current,
+        [parentId]: [...(current[parentId] || []), createdReply],
+      }));
+      setLoadedReplyIds((current) =>
+        current.includes(parentId) ? current : [...current, parentId]
+      );
+      setComments((current) =>
+        current.map((comment) =>
+          comment.id === parentId
+            ? { ...comment, replyCount: comment.replyCount + 1 }
             : comment
-        ));
-        
-        setReplyText(prev => ({ ...prev, [parentCommentId]: '' }));
-        setReplyingTo(null);
-      }
+        )
+      );
+      setExpandedCommentIds((current) =>
+        current.includes(parentId) ? current : [...current, parentId]
+      );
+      setReplyText((current) => ({ ...current, [parentId]: "" }));
     } catch (error) {
-      console.error('Failed to post reply:', error);
+      setErrorMessage(getErrorMessage(error, "Failed to post reply."));
+    } finally {
+      setPostingReplyTo(null);
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="space-y-4">
-        {[...Array(3)].map((_, i) => (
-          <div key={i} className="bg-zinc-900/50 rounded-lg p-4 animate-pulse">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="w-10 h-10 bg-zinc-800 rounded-full" />
-              <div className="h-4 bg-zinc-800 rounded w-32" />
-            </div>
-            <div className="h-16 bg-zinc-800 rounded" />
-          </div>
-        ))}
-      </div>
-    );
-  }
+  const handleReaction = async (commentId: string, type: ReactionType) => {
+    if (pendingReactionIds.includes(commentId)) return;
+
+    const existingComment =
+      comments.find((comment) => comment.id === commentId) ||
+      Object.values(repliesByParent).flat().find((comment) => comment.id === commentId);
+
+    if (!existingComment) return;
+
+    const optimisticComment = toggleReaction(existingComment, type);
+    updateComment(commentId, optimisticComment);
+    setPendingReactionIds((current) => [...current, commentId]);
+    setErrorMessage(null);
+
+    try {
+      const response = await fetch(
+        "/api/comments/" + encodeURIComponent(commentId) + "/reaction",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...getCsrfHeaders(),
+          },
+          body: JSON.stringify({ type }),
+        }
+      );
+
+      await readApiResponse(response, "Failed to update reaction.");
+    } catch (error) {
+      updateComment(commentId, existingComment);
+      setErrorMessage(getErrorMessage(error, "Failed to update reaction."));
+    } finally {
+      setPendingReactionIds((current) => current.filter((id) => id !== commentId));
+    }
+  };
+
+  const placeholder =
+    mediaType === "tv"
+      ? "Share your thoughts about this series..."
+      : "Share your thoughts about this movie...";
 
   return (
-    <div className="space-y-6">
-      {/* Comment Input */}
-      <div className="bg-zinc-900/50 rounded-lg p-4 border border-zinc-800">
+    <section className="space-y-5" aria-label={title}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-white">{title}</h2>
+          <p className="text-sm text-gray-400">
+            {comments.length} {comments.length === 1 ? "discussion" : "discussions"}
+          </p>
+        </div>
+        <select
+          value={sort}
+          onChange={(event) => setSort(event.target.value as "newest" | "top" | "oldest")}
+          className="rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-red-500/50"
+          aria-label="Sort comments"
+        >
+          <option value="newest">Newest first</option>
+          <option value="top">Most liked</option>
+          <option value="oldest">Oldest first</option>
+        </select>
+      </div>
+
+      {errorMessage && (
+        <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          {errorMessage}
+        </p>
+      )}
+
+      <div className="rounded-xl border border-white/10 bg-white/5 p-4">
         <textarea
           value={newComment}
-          onChange={(e) => setNewComment(e.target.value)}
-          placeholder="Share your thoughts about this movie..."
-          className="w-full bg-transparent text-white placeholder-zinc-500 resize-none focus:outline-none"
+          onChange={(event) => setNewComment(event.target.value)}
+          placeholder={placeholder}
+          className="w-full resize-none bg-transparent text-white placeholder-gray-500 focus:outline-none"
           rows={3}
+          maxLength={1000}
         />
-        <div className="flex justify-end mt-3">
+        <div className="mt-3 flex justify-end">
           <button
+            type="button"
             onClick={handlePostComment}
-            disabled={!newComment.trim()}
-            className="bg-red-600 hover:bg-red-700 disabled:bg-zinc-700 disabled:text-zinc-500 text-white px-6 py-2 rounded-full font-medium transition-colors"
+            disabled={!newComment.trim() || isPosting}
+            className="rounded-full bg-red-600 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
           >
-            Post Comment
+            {isPosting ? "Posting..." : "Post comment"}
           </button>
         </div>
       </div>
 
-      {/* Comments List */}
-      <div className="space-y-4">
-        {comments.length === 0 ? (
-          <div className="text-center py-8 text-zinc-500">
-            No comments yet. Be the first to share your thoughts!
-          </div>
-        ) : (
-          comments.map((comment) => (
-            <motion.div
-              key={comment.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="bg-zinc-900/50 rounded-lg p-4 border border-zinc-800"
-            >
-              {/* Comment Header */}
-              <div className="flex items-start gap-3 mb-3">
-                <div className="w-10 h-10 bg-red-600/20 rounded-full flex items-center justify-center text-red-500 font-bold">
-                  {comment.avatar}
+      {isLoading ? (
+        <div className="space-y-4" aria-label="Loading comments">
+          {[0, 1, 2].map((item) => (
+            <div key={item} className="animate-pulse rounded-xl border border-white/10 bg-white/5 p-4">
+              <div className="mb-3 h-4 w-36 rounded bg-zinc-700" />
+              <div className="h-12 rounded bg-zinc-800" />
+            </div>
+          ))}
+        </div>
+      ) : comments.length === 0 ? (
+        <p className="py-8 text-center text-sm text-gray-400">
+          No comments yet. Be the first to share your thoughts.
+        </p>
+      ) : (
+        <div className="space-y-5">
+          {comments.map((comment) => (
+            <article key={comment.id} className="border-b border-white/10 pb-5 last:border-b-0">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-purple-700 text-sm font-bold text-white">
+                  {comment.avatar || comment.author.charAt(0).toUpperCase()}
                 </div>
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-white">{comment.user}</span>
-                    <span className="text-zinc-500 text-sm">{comment.time}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1 flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-white">{comment.author}</span>
+                    <span className="text-xs text-gray-500">{getCommentTime(comment)}</span>
                   </div>
-                  {comment.rating > 0 && (
-                    <div className="flex items-center gap-1 mt-1">
-                      {[...Array(5)].map((_, i) => (
-                        <svg
-                          key={i}
-                          className={`w-4 h-4 ${i < comment.rating ? 'text-yellow-500' : 'text-zinc-700'}`}
-                          fill="currentColor"
-                          viewBox="0 0 20 20"
+                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-300">
+                    {comment.text}
+                  </p>
+
+                  <div className="mt-3 flex flex-wrap items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={() => handleReaction(comment.id, "like")}
+                      disabled={pendingReactionIds.includes(comment.id)}
+                      aria-pressed={comment.isLiked}
+                      className={"flex items-center gap-1.5 text-xs transition-colors disabled:opacity-50 " + (comment.isLiked ? "text-blue-400" : "text-gray-400 hover:text-white")}
+                    >
+                      <ThumbsUp className="h-4 w-4" />
+                      <span>{comment.likes}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleReaction(comment.id, "dislike")}
+                      disabled={pendingReactionIds.includes(comment.id)}
+                      aria-pressed={comment.isDisliked}
+                      className={"flex items-center gap-1.5 text-xs transition-colors disabled:opacity-50 " + (comment.isDisliked ? "text-red-400" : "text-gray-400 hover:text-white")}
+                    >
+                      <ThumbsDown className="h-4 w-4" />
+                      <span>{comment.dislikes}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleReplies(comment.id)}
+                      aria-expanded={expandedCommentIds.includes(comment.id)}
+                      className="flex items-center gap-1.5 text-xs text-gray-400 transition-colors hover:text-white"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      {expandedCommentIds.includes(comment.id)
+                        ? "Hide replies"
+                        : comment.replyCount + " " + (comment.replyCount === 1 ? "reply" : "replies")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!expandedCommentIds.includes(comment.id)) {
+                          void handleToggleReplies(comment.id);
+                        }
+                      }}
+                      className="flex items-center gap-1.5 text-xs text-gray-400 transition-colors hover:text-white"
+                    >
+                      <Reply className="h-4 w-4" />
+                      Reply
+                    </button>
+                  </div>
+
+                  {expandedCommentIds.includes(comment.id) && (
+                    <div className="mt-4 space-y-4 border-l-2 border-white/10 pl-4">
+                      <div className="flex gap-2">
+                        <input
+                          value={replyText[comment.id] || ""}
+                          onChange={(event) =>
+                            setReplyText((current) => ({
+                              ...current,
+                              [comment.id]: event.target.value,
+                            }))
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" && !event.shiftKey) {
+                              event.preventDefault();
+                              void handlePostReply(comment.id);
+                            }
+                          }}
+                          placeholder="Write a reply..."
+                          maxLength={1000}
+                          className="min-w-0 flex-1 border-b border-white/20 bg-transparent py-2 text-sm text-white placeholder-gray-500 focus:border-red-500 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handlePostReply(comment.id)}
+                          disabled={!(replyText[comment.id] || "").trim() || postingReplyTo === comment.id}
+                          className="rounded-full bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-zinc-700"
                         >
-                          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                        </svg>
-                      ))}
+                          {postingReplyTo === comment.id ? "Sending..." : "Reply"}
+                        </button>
+                      </div>
+
+                      {loadingReplyIds.includes(comment.id) ? (
+                        <p className="text-xs text-gray-500">Loading replies...</p>
+                      ) : (repliesByParent[comment.id] || []).length === 0 ? (
+                        <p className="text-xs text-gray-500">No replies yet.</p>
+                      ) : (
+                        <div className="space-y-3">
+                          {(repliesByParent[comment.id] || []).map((reply) => (
+                            <div key={reply.id} className="flex items-start gap-2">
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-xs font-bold text-gray-300">
+                                {reply.avatar || reply.author.charAt(0).toUpperCase()}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="mb-1 flex flex-wrap items-center gap-2">
+                                  <span className="text-xs font-semibold text-white">{reply.author}</span>
+                                  <span className="text-[11px] text-gray-500">{getCommentTime(reply)}</span>
+                                </div>
+                                <p className="whitespace-pre-wrap break-words text-sm text-gray-400">
+                                  {reply.text}
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               </div>
-
-              {/* Comment Content */}
-              <p className="text-zinc-300 mb-3">{comment.content}</p>
-
-              {/* Comment Actions */}
-              <div className="flex items-center gap-4 text-sm">
-                <button
-                  onClick={() => handleLikeComment(comment.id)}
-                  className={`flex items-center gap-1 ${comment.isLiked ? 'text-red-500' : 'text-zinc-500 hover:text-zinc-300'}`}
-                >
-                  <ThumbsUp className="w-4 h-4" />
-                  {comment.likes}
-                </button>
-                <button
-                  onClick={() => handleDislikeComment(comment.id)}
-                  className={`flex items-center gap-1 ${comment.isDisliked ? 'text-red-500' : 'text-zinc-500 hover:text-zinc-300'}`}
-                >
-                  <ThumbsDown className="w-4 h-4" />
-                  {comment.dislikes}
-                </button>
-                {comment.replyCount > 0 && (
-                  <button
-                    onClick={() => handleReplyToggle(comment.id)}
-                    className="flex items-center gap-1 text-zinc-500 hover:text-zinc-300"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    {comment.replyCount}
-                  </button>
-                )}
-                <button
-                  onClick={() => {
-                    setReplyingTo(comment.id);
-                    handleReplyToggle(comment.id);
-                  }}
-                  className="flex items-center gap-1 text-zinc-500 hover:text-zinc-300"
-                >
-                  <Reply className="w-4 h-4" />
-                  Reply
-                </button>
-                <button className="flex items-center gap-1 text-zinc-500 hover:text-zinc-300">
-                  <Flag className="w-4 h-4" />
-                  Report
-                </button>
-              </div>
-
-              {/* Reply Input */}
-              {replyingTo === comment.id && (
-                <div className="mt-4 pl-4 border-l-2 border-zinc-700">
-                  <textarea
-                    value={replyText[comment.id] || ''}
-                    onChange={(e) => setReplyText(prev => ({ ...prev, [comment.id]: e.target.value }))}
-                    placeholder="Write a reply..."
-                    className="w-full bg-zinc-800 text-white placeholder-zinc-500 resize-none focus:outline-none rounded-lg p-3"
-                    rows={2}
-                  />
-                  <div className="flex justify-end gap-2 mt-2">
-                    <button
-                      onClick={() => {
-                        setReplyingTo(null);
-                        setReplyText(prev => ({ ...prev, [comment.id]: '' }));
-                      }}
-                      className="text-zinc-400 hover:text-white px-4 py-1 rounded"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={() => handlePostReply(comment.id)}
-                      disabled={!replyText[comment.id]?.trim()}
-                      className="bg-red-600 hover:bg-red-700 disabled:bg-zinc-700 disabled:text-zinc-500 text-white px-4 py-1 rounded"
-                    >
-                      Reply
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Replies */}
-              {expandedComments.includes(comment.id) && comment.replies && comment.replies.length > 0 && (
-                <div className="mt-4 space-y-3 pl-4 border-l-2 border-zinc-700">
-                  {comment.replies.map((reply) => (
-                    <div key={reply.id} className="flex items-start gap-3">
-                      <div className="w-8 h-8 bg-zinc-800 rounded-full flex items-center justify-center text-zinc-400 text-xs font-bold">
-                        {reply.avatar}
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-white text-sm">{reply.user}</span>
-                          <span className="text-zinc-500 text-xs">{reply.time}</span>
-                        </div>
-                        <p className="text-zinc-400 text-sm mt-1">{reply.content}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </motion.div>
-          ))
-        )}
-      </div>
-    </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
   );
 };
 
