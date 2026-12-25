@@ -57,14 +57,15 @@ const EnhancedNewReleasesGrid = ({
 
   const generateBadges = (item: TMDBMovie | TMDBTVShow) => {
     const badges: string[] = [];
+    const stableVariation = (salt: number) => ((Math.abs(item.id) * 31 + salt * 17) % 100) / 100;
     const releaseDate = 'release_date' in item ? item.release_date : item.first_air_date;
     const daysSinceRelease = releaseDate ? Math.floor((Date.now() - new Date(releaseDate).getTime()) / (1000 * 60 * 60 * 24)) : Infinity;
     
     if (daysSinceRelease <= 30) badges.push('NEW');
     if (item.popularity > 1000) badges.push('TRENDING');
     if (item.vote_average > 8) badges.push('TOP RATED');
-    if (Math.random() > 0.85) badges.push('EXCLUSIVE');
-    if (Math.random() > 0.9) badges.push('MUST WATCH');
+    if (stableVariation(1) > 0.85) badges.push('EXCLUSIVE');
+    if (stableVariation(2) > 0.9) badges.push('MUST WATCH');
     
     return badges.slice(0, 2); // Limit to 2 badges for cleaner look
   };
@@ -84,9 +85,8 @@ const EnhancedNewReleasesGrid = ({
     if ('runtime' in item && item.runtime && typeof item.runtime === 'number') {
       return `${Math.floor(item.runtime / 60)}h ${item.runtime % 60}m`;
     }
-    // For TV shows, simulate runtime
-    const minutes = Math.floor(Math.random() * 60) + 30;
-    return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+    // TMDB list results do not include a verified series runtime.
+    return 'N/A';
   };
 
   return (

@@ -27,6 +27,7 @@ const MediaCard = ({
   const [imageError, setImageError] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const router = useRouter();
+  const stableVariation = (salt: number) => ((Math.abs(media.id) * 31 + salt * 17) % 100) / 100;
 
   const handleNavigation = () => {
     let mType = (media as any).mediaType || (media as any).media_type;
@@ -70,8 +71,8 @@ const MediaCard = ({
     if (daysSinceRelease <= 30) badges.push({ type: 'NEW', color: 'bg-blue-500' });
     if (media.popularity > 1000) badges.push({ type: 'TRENDING', color: 'bg-red-500' });
     if (media.vote_average > 8) badges.push({ type: 'TOP RATED', color: 'bg-purple-500' });
-    if (Math.random() > 0.85) badges.push({ type: 'EXCLUSIVE', color: 'bg-yellow-500' });
-    if (Math.random() > 0.9) badges.push({ type: 'MUST WATCH', color: 'bg-green-500' });
+    if (stableVariation(1) > 0.85) badges.push({ type: 'EXCLUSIVE', color: 'bg-yellow-500' });
+    if (stableVariation(2) > 0.9) badges.push({ type: 'MUST WATCH', color: 'bg-green-500' });
     
     return badges;
   };
@@ -172,7 +173,7 @@ const MediaCard = ({
             {/* Genre Tags */}
             {isHovered && (
               <div className="flex flex-wrap gap-1 mb-2">
-                {['Action', 'Drama', 'Thriller'].slice(0, Math.floor(Math.random() * 3) + 1).map((genre, idx) => (
+                {['Action', 'Drama', 'Thriller'].slice(0, Math.floor(stableVariation(3) * 3) + 1).map((genre, idx) => (
                   <span key={idx} className="px-2 py-1 bg-white/10 rounded text-xs text-white/70">
                     {genre}
                   </span>

@@ -42,11 +42,11 @@ export const useSeriesDetails = (id: number) => {
 
   const episodes = useMemo(() => {
     if (!seasonData?.episodes) return [];
-    const mapped = seasonData.episodes.map((episode, index) => ({
+    const mapped = seasonData.episodes.map((episode) => ({
       episode,
-      progress: Math.random() * 100, // Simulated
-      isWatched: Math.random() > 0.3, // Simulated
-      isCurrent: index === 3 // Simulated
+      progress: 0,
+      isWatched: false,
+      isCurrent: false
     }));
 
     return mapped.sort((a, b) => {

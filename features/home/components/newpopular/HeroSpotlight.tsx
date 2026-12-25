@@ -36,8 +36,7 @@ const HeroSpotlight = ({ media }: HeroSpotlightProps) => {
     // Simulate AI-based matching (in real app, this would use user's viewing history)
     const baseScore = mediaItem.vote_average * 10;
     const popularityBoost = Math.min(mediaItem.popularity / 100, 20);
-    const randomFactor = Math.random() * 10;
-    return Math.min(Math.floor(baseScore + popularityBoost + randomFactor), 99);
+    return Math.min(Math.floor(baseScore + popularityBoost), 99);
   };
 
   // Generate badges based on media properties
@@ -49,7 +48,7 @@ const HeroSpotlight = ({ media }: HeroSpotlightProps) => {
     if (daysSinceRelease <= 30) badges.push({ type: 'NEW', color: 'bg-blue-500' });
     if (mediaItem.popularity > 1000) badges.push({ type: 'TRENDING', color: 'bg-red-500' });
     if (mediaItem.vote_average > 8) badges.push({ type: 'TOP RATED', color: 'bg-purple-500' });
-    if (Math.random() > 0.8) badges.push({ type: 'EXCLUSIVE', color: 'bg-yellow-500' });
+    if (Math.abs(mediaItem.id) % 5 === 0) badges.push({ type: 'EXCLUSIVE', color: 'bg-yellow-500' });
     
     return badges;
   }; 

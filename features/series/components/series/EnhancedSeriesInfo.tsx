@@ -146,13 +146,15 @@ const EnhancedSeriesInfo = ({ id }: EnhancedSeriesInfoProps) => {
     if (genres.some(g => g.name.toLowerCase().includes('comedy'))) seriesMood.push('Light-hearted');
     if (seriesMood.length === 0) seriesMood.push('Dramatic');
     
+    const getStableValue = (salt: number) => ((Math.abs(series.id) * 31 + salt * 17) % 100) / 100;
+
     // Calculate scene composition based on genres
     const sceneComposition: { name: string; value: number; color: string }[] = [
-      { name: 'Drama', value: hasDrama ? 35 + Math.random() * 20 : 15 + Math.random() * 10, color: '#FF2E63' },
-      { name: 'Dialogue', value: 30 + Math.random() * 15, color: '#8B5CF6' },
-      { name: 'Action', value: genres.some(g => g.name.toLowerCase().includes('action')) ? 15 + Math.random() * 10 : 5 + Math.random() * 5, color: '#F59E0B' },
-      { name: 'Comedy', value: genres.some(g => g.name.toLowerCase().includes('comedy')) ? 10 + Math.random() * 10 : 3 + Math.random() * 5, color: '#EC4899' },
-      { name: 'Romance', value: genres.some(g => g.name.toLowerCase().includes('romance')) ? 10 + Math.random() * 10 : 5 + Math.random() * 5, color: '#22D3EE' },
+      { name: 'Drama', value: hasDrama ? 35 + getStableValue(1) * 20 : 15 + getStableValue(2) * 10, color: '#FF2E63' },
+      { name: 'Dialogue', value: 30 + getStableValue(3) * 15, color: '#8B5CF6' },
+      { name: 'Action', value: genres.some(g => g.name.toLowerCase().includes('action')) ? 15 + getStableValue(4) * 10 : 5 + getStableValue(5) * 5, color: '#F59E0B' },
+      { name: 'Comedy', value: genres.some(g => g.name.toLowerCase().includes('comedy')) ? 10 + getStableValue(6) * 10 : 3 + getStableValue(7) * 5, color: '#EC4899' },
+      { name: 'Romance', value: genres.some(g => g.name.toLowerCase().includes('romance')) ? 10 + getStableValue(8) * 10 : 5 + getStableValue(9) * 5, color: '#22D3EE' },
     ];
     
     // Normalize percentages to sum to 100

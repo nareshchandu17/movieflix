@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { toast } from "sonner";
 import { 
   Activity, 
   Wifi, 
@@ -149,8 +150,8 @@ export default function PerformanceOptimization({
       const memory = (performance as any).memory;
       memoryUsage = (memory.usedJSHeapSize / memory.jsHeapSizeLimit) * 100;
     } else {
-      // Fallback for Firefox/Safari using a rough estimate or random baseline
-      memoryUsage = 15 + (Math.random() * 5); 
+      // Memory API is unavailable in these browsers; avoid inventing a usage value.
+      memoryUsage = 0; 
     }
 
     // 3. Estimate CPU Pressure via Frame Latency
@@ -169,7 +170,7 @@ export default function PerformanceOptimization({
       latency: {
         current: connection?.rtt || 0,
         average: connection?.rtt || 50,
-        jitter: Math.random() * 2, // Jitter is hard to measure accurately without custom ping
+        jitter: 0, // Jitter is unavailable without measured ping samples
         packetLoss: connection?.effectiveType === '2g' ? 5 : 0.1
       },
       connection: {
@@ -263,7 +264,7 @@ export default function PerformanceOptimization({
         downloadSpeed: speedMbps,
         uploadSpeed: speedMbps * 0.3, // Upload is typically slower, using 30% as heuristic
         latency: connection?.rtt || 45,
-        jitter: Math.random() * 5 + 2,
+        jitter: 0,
         packetLoss: connection?.effectiveType === '3g' ? 1.5 : 0.0,
         score: Math.min(100, Math.round((speedMbps / 50) * 100))
       };
@@ -542,7 +543,7 @@ export default function PerformanceOptimization({
               if (confirm("Clear application cache? This will re-download some assets on next load.")) {
                 const names = await caches.keys();
                 await Promise.all(names.map(name => caches.delete(name)));
-                alert("Cache cleared successfully!");
+                toast.success("Cache cleared successfully!");
               }
             }}
             className="flex items-center justify-center gap-2 bg-gray-800 hover:bg-red-900/30 text-zinc-300 py-2 rounded-lg text-xs transition-all border border-zinc-700/50"
@@ -555,7 +556,7 @@ export default function PerformanceOptimization({
             onClick={() => {
               // Simulate memory optimization by clearing large local objects
               window.gc?.(); // only works in some envs with flags
-              alert("Memory optimization hinted to browser.");
+              toast.success("Memory optimization hinted to browser.");
             }}
             className="flex items-center justify-center gap-2 bg-gray-800 hover:bg-blue-900/30 text-zinc-300 py-2 rounded-lg text-xs transition-all border border-zinc-700/50"
           >
@@ -567,7 +568,7 @@ export default function PerformanceOptimization({
             onClick={() => {
               handleSettingChange('reduceLatency', true);
               handleSettingChange('autoQuality', true);
-              alert("High performance profile applied.");
+              toast.success("High performance profile applied.");
             }}
             className="flex items-center justify-center gap-2 bg-blue-600/10 hover:bg-blue-600 text-blue-400 hover:text-white py-2 rounded-lg text-xs transition-all border border-blue-500/20 col-span-2 md:col-span-1"
           >

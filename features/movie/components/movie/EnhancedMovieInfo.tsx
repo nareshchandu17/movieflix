@@ -10,13 +10,15 @@ import { motion, AnimatePresence } from "framer-motion";
 import { PieChart, Pie, Cell, ResponsiveContainer, AreaChart, Area, Tooltip } from "recharts";
 import "@/styles/movie-insights.css";
 import { MovieReactionsSection } from "@/features/social/components/fan-reactions/MovieReactionsSection";
-import PremiumReactionClip from "@/features/social/components/reaction/PremiumReactionClip";
 import CollectionPopup from "@/features/history/components/collections/CollectionPopup";
 import MovieComments from "@/features/movie/components/movie/MovieComments";
 
 interface EnhancedMovieInfoProps {
   id: number;
 }
+
+const getDeterministicValue = (seed: number, salt: number) =>
+  ((Math.abs(seed) * 31 + salt * 17) % 100) / 100;
 
 const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
   const router = useRouter();
@@ -128,11 +130,11 @@ const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
     
     // Calculate scene composition based on genres
     const sceneComposition: { name: string; value: number; color: string }[] = [
-      { name: 'Action', value: hasAction ? 35 + Math.random() * 20 : 5 + Math.random() * 10, color: '#FF2E63' },
-      { name: 'Drama', value: 25 + Math.random() * 15, color: '#8B5CF6' },
-      { name: 'Comedy', value: genres.some(g => g.name.toLowerCase().includes('comedy')) ? 15 + Math.random() * 10 : 5 + Math.random() * 5, color: '#F59E0B' },
-      { name: 'Romance', value: genres.some(g => g.name.toLowerCase().includes('romance')) ? 10 + Math.random() * 10 : 3 + Math.random() * 5, color: '#EC4899' },
-      { name: 'Dialogue', value: 20 + Math.random() * 10, color: '#22D3EE' },
+      { name: 'Action', value: hasAction ? 35 + getDeterministicValue(movie.id, 1) * 20 : 5 + getDeterministicValue(movie.id, 2) * 10, color: '#FF2E63' },
+      { name: 'Drama', value: 25 + getDeterministicValue(movie.id, 3) * 15, color: '#8B5CF6' },
+      { name: 'Comedy', value: genres.some(g => g.name.toLowerCase().includes('comedy')) ? 15 + getDeterministicValue(movie.id, 4) * 10 : 5 + getDeterministicValue(movie.id, 5) * 5, color: '#F59E0B' },
+      { name: 'Romance', value: genres.some(g => g.name.toLowerCase().includes('romance')) ? 10 + getDeterministicValue(movie.id, 6) * 10 : 3 + getDeterministicValue(movie.id, 7) * 5, color: '#EC4899' },
+      { name: 'Dialogue', value: 20 + getDeterministicValue(movie.id, 8) * 10, color: '#22D3EE' },
     ];
     
     // Normalize percentages to sum to 100
@@ -1432,7 +1434,7 @@ const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
                         <ResponsiveContainer width="100%" height="100%">
                           <AreaChart data={Array.from({ length: 50 }, (_, i) => ({
                             time: i * 2,
-                            energy: 20 + Math.random() * 60 + Math.sin(i / 5) * 20,
+                            energy: 20 + getDeterministicValue(movieData?.id ?? id, i) * 60 + Math.sin(i / 5) * 20,
                           }))}>
                             <defs>
                               <linearGradient id="energyGradient" x1="0" y1="0" x2="1" y2="0">
@@ -1714,7 +1716,6 @@ const EnhancedMovieInfo = ({ id }: EnhancedMovieInfoProps) => {
       </div>
       
       {/* Reaction Modal */}
-      <PremiumReactionClip />
     </div>
   );
 };

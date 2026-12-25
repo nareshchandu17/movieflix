@@ -37,8 +37,7 @@ const Top10Row = ({ media }: Top10RowProps) => {
     const baseScore = media.vote_average * 10;
     const rankBonus = Math.max(0, (11 - rank) * 3); // Higher rank = higher bonus
     const popularityBoost = Math.min(media.popularity / 100, 15);
-    const randomFactor = Math.random() * 8;
-    return Math.min(Math.floor(baseScore + rankBonus + popularityBoost + randomFactor), 99);
+    return Math.min(Math.floor(baseScore + rankBonus + popularityBoost), 99);
   };
 
   const getBadges = (media: TMDBMovie | TMDBTVShow, rank: number) => {
@@ -150,7 +149,7 @@ const Top10Row = ({ media }: Top10RowProps) => {
                           
                           {/* Genre Tags */}
                           <div className="flex flex-wrap gap-1">
-                            {['Action', 'Drama', 'Thriller', 'Comedy', 'Sci-Fi'].slice(0, Math.floor(Math.random() * 3) + 1).map((genre, idx) => (
+                            {['Action', 'Drama', 'Thriller', 'Comedy', 'Sci-Fi'].slice(0, (Math.abs(item.id) % 3) + 1).map((genre, idx) => (
                               <span key={idx} className="px-2 py-1 bg-white/10 rounded text-xs text-white/70">
                                 {genre}
                               </span>

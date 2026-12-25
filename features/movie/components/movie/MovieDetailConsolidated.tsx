@@ -70,12 +70,14 @@ const MovieDetailConsolidated: React.FC<MovieDetailConsolidatedProps> = ({ id })
     if (genres.some(g => g.name.toLowerCase().includes('comedy'))) movieMood.push('Light-hearted');
     if (movieMood.length === 0) movieMood.push('Dramatic');
 
+    const getStableValue = (salt: number) => ((Math.abs(movie.id) * 31 + salt * 17) % 100) / 100;
+
     const sceneComposition: { name: string; value: number; color: string }[] = [
-      { name: 'Action', value: hasAction ? 35 + Math.random() * 20 : 5 + Math.random() * 10, color: '#FF2E63' },
-      { name: 'Drama', value: 25 + Math.random() * 15, color: '#8B5CF6' },
-      { name: 'Comedy', value: genres.some(g => g.name.toLowerCase().includes('comedy')) ? 15 + Math.random() * 10 : 5 + Math.random() * 5, color: '#F59E0B' },
-      { name: 'Romance', value: genres.some(g => g.name.toLowerCase().includes('romance')) ? 10 + Math.random() * 10 : 3 + Math.random() * 5, color: '#EC4899' },
-      { name: 'Dialogue', value: 20 + Math.random() * 10, color: '#22D3EE' },
+      { name: 'Action', value: hasAction ? 35 + getStableValue(1) * 20 : 5 + getStableValue(2) * 10, color: '#FF2E63' },
+      { name: 'Drama', value: 25 + getStableValue(3) * 15, color: '#8B5CF6' },
+      { name: 'Comedy', value: genres.some(g => g.name.toLowerCase().includes('comedy')) ? 15 + getStableValue(4) * 10 : 5 + getStableValue(5) * 5, color: '#F59E0B' },
+      { name: 'Romance', value: genres.some(g => g.name.toLowerCase().includes('romance')) ? 10 + getStableValue(6) * 10 : 3 + getStableValue(7) * 5, color: '#EC4899' },
+      { name: 'Dialogue', value: 20 + getStableValue(8) * 10, color: '#22D3EE' },
     ];
 
     const total = sceneComposition.reduce((sum, scene) => sum + scene.value, 0);
