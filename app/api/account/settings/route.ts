@@ -17,7 +17,7 @@ export async function GET() {
 
     // Get user account settings
     let settings = await AccountSettings.findOne({ userId: session.user.id })
-      .populate('userId', 'name email avatar')
+      .populate('userId', 'name email avatar memberSince createdAt')
       .lean();
 
     if (!settings) {
@@ -34,7 +34,7 @@ export async function GET() {
       });
       
       settings = await AccountSettings.findById(settings._id)
-        .populate('userId', 'name email avatar')
+        .populate('userId', 'name email avatar memberSince createdAt')
         .lean();
     }
 

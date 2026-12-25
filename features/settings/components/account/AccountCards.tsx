@@ -141,11 +141,10 @@ export const SecurityActionCard = ({ icon: Icon, title, desc, actionLabel, onCli
 );
 
 // --- Sub-component: Profile Detail Tile ---
-export const ProfileDetailTile = ({ profile, avatar, isCurrent, onAction }: {
+export const ProfileDetailTile = ({ profile, avatar, isCurrent }: {
   profile: any,
   avatar: any,
-  isCurrent: boolean,
-  onAction: (action: string) => void
+  isCurrent: boolean
 }) => (
   <div className="flex-1 min-w-[240px] bg-[#1a1a1a] p-5 rounded-xl border border-[#333] hover:border-[#444] transition-all">
     <div className="flex items-center gap-4 mb-5">
@@ -163,22 +162,6 @@ export const ProfileDetailTile = ({ profile, avatar, isCurrent, onAction }: {
       </div>
     </div>
     
-    <div className="space-y-1">
-      {[
-        { label: "Manage Profile", action: "manage" },
-        { label: "Viewing Activity", action: "activity" },
-        { label: "Playback Settings", action: "playback" }
-      ].map((btn) => (
-        <button 
-          key={btn.action}
-          onClick={() => onAction(btn.action)}
-          className="w-full flex items-center justify-between py-2 text-[13px] text-[#808080] hover:text-white transition-colors group"
-        >
-          <span className="group-hover:underline">{btn.label}</span>
-          <ChevronRight className="w-4 h-4" />
-        </button>
-      ))}
-    </div>
   </div>
 );
 

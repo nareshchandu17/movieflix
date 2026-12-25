@@ -277,6 +277,11 @@ test('valid session passes validation', async () => {
   });
 
   assert.equal(res.valid, true);
+  const activity = Array.from(loginActivities.values()).find((entry) => entry.sessionId === record.sessionId);
+  assert.ok(activity, "new sessions should create a login activity record");
+  assert.equal(activity.userId.toString(), USER_A_ID.toString());
+  assert.equal(activity.deviceId, "device-a1");
+  assert.equal(activity.isActive, true);
 });
 
 test('validateSession rejects expired JWT, missing sessionId, missing record, revoked record, mismatched user, inactive/deleted user, old version', async () => {

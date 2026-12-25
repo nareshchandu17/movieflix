@@ -2,14 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/features/authentication/services/auth";
 import Device from "@/features/authentication/models/Device";
+import LoginActivity from "@/features/authentication/models/LoginActivity";
 import { revokeDeviceSession } from "@/features/authentication/services/session";
 import connectDB from "@/lib/db";
 import { triggerUserEvent } from "@/lib/pusher/server";
 
 /**
  * GET /api/account/devices
- * Returns the authenticated user's registered devices with online status,
- * login activity stub, and aggregate stats.
+ * Returns the authenticated user's registered devices, recent login activity,
+ * and aggregate device stats.
  *
  * The account page calls this to populate the Security section. It expects:
  *   { data: { devices: Device[], loginActivity: any[], stats: any } }
@@ -22,7 +23,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const devices = await Device.getUserDevices(session.user.id, true);
+    const [devices, loginActivity] = await Promise.all([
+      Device.getUserDevices(session.user.id, true),
+      LoginActivity.find({ userId: session.user.id })
+        .sort({ loginTime: -1 })
+        .limit(20)
+        .select("location platform browser deviceType ipAddress isActive loginTime logoutTime")
+        .lean(),
+    ]);
 
     const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
     // Forward the device-id header so the current device is marked
@@ -63,7 +71,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       data: {
         devices: enriched,
-        loginActivity: [], // Future: populate from LoginActivity model
+        loginActivity,
         stats: {
           totalDevices: enriched.length,
           activeDevices: onlineCount,
