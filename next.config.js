@@ -57,7 +57,7 @@ const nextConfig = {
 
   turbopack: {
     root: __dirname,
-  }, 
+  },
 
   compiler: {
     removeConsole: process.env.NODE_ENV === "production" ? {
@@ -95,14 +95,12 @@ const nextConfig = {
           },
           {
             key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=()',
+            value: 'camera=(self), microphone=(self), geolocation=()',
           },
         ],
       },
     ];
-  }, 
-
-
+  },
 };
 
 module.exports = nextConfig;
