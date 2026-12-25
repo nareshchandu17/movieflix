@@ -102,8 +102,15 @@ export async function POST(req: NextRequest) {
       pinEnabled: !!pin,
     });
 
+    const {
+      pin: _pin,
+      pinAttempts: _pinAttempts,
+      pinLockedUntil: _pinLockedUntil,
+      ...profileObj
+    } = profile.toObject();
+
     const serialized = {
-      ...profile.toObject(),
+      ...profileObj,
       _id: profile._id.toString(),
       createdAt: profile.createdAt.toISOString(),
       updatedAt: profile.updatedAt.toISOString(),

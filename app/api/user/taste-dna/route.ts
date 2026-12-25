@@ -8,13 +8,13 @@ import connectDB from '@/lib/db';
 
 export async function GET(req: NextRequest) {
   try {
-    await connectDB();
-
     // 1. Verify Authentication
     const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
+    if (!session?.user?.id || !session?.user?.email) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
+
+    await connectDB();
 
     // 2. Get Profile ID
     const { searchParams } = new URL(req.url);
@@ -26,10 +26,10 @@ export async function GET(req: NextRequest) {
 
     const userId = session.user.email;
 
-    // 3. Find User Preferences & Profile
+    // 3. Find User Preferences & Owned Profile
     const [preferences, profile] = await Promise.all([
       UserPreferences.findOne({ userId, profileId }),
-      Profile.findOne({ profileId })
+      Profile.findOne({ profileId, userId: session.user.id }),
     ]);
 
     if (!profile) {

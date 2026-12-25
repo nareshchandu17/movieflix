@@ -1,6 +1,19 @@
 import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/features/authentication/services/auth';
+import { rateLimit } from '@/lib/rateLimit';
 
 export const runtime = 'nodejs';
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+const UPLOAD_RATE_LIMIT = 10; // uploads per hour per user
+const UPLOAD_RATE_WINDOW_MS = 60 * 60 * 1000;
+const ALLOWED_VIDEO_TYPES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/ogg',
+]);
 
 async function getConfiguredCloudinary() {
   const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
@@ -23,15 +36,46 @@ async function getConfiguredCloudinary() {
 
 export async function POST(request: Request) {
   try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const allowed = await rateLimit(
+      `reactions-upload:${session.user.id}`,
+      UPLOAD_RATE_LIMIT,
+      UPLOAD_RATE_WINDOW_MS
+    );
+    if (!allowed) {
+      return NextResponse.json(
+        { error: 'Upload limit reached. Please try again later.' },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(Math.ceil(UPLOAD_RATE_WINDOW_MS / 1000)) },
+        }
+      );
+    }
+
     const formData = await request.formData();
     const file = formData.get('video') as File | null;
 
-    if (!file) {
+    if (!file || typeof file.arrayBuffer !== 'function') {
       return NextResponse.json({ error: 'No video file provided' }, { status: 400 });
     }
 
-    if (file.size > 10 * 1024 * 1024) {
+    if (file.size <= 0) {
+      return NextResponse.json({ error: 'Video file is empty' }, { status: 400 });
+    }
+
+    if (file.size > MAX_UPLOAD_BYTES) {
       return NextResponse.json({ error: 'File size exceeds 10MB limit' }, { status: 400 });
+    }
+
+    if (!ALLOWED_VIDEO_TYPES.has(file.type)) {
+      return NextResponse.json(
+        { error: 'Unsupported video format. Allowed: MP4, WebM, MOV, OGG.' },
+        { status: 400 }
+      );
     }
 
     const cloudinary = await getConfiguredCloudinary();
@@ -49,7 +93,7 @@ export async function POST(request: Request) {
       const uploadStream = cloudinary.uploader.upload_stream(
         {
           resource_type: 'video',
-          folder: 'MovieFlix/reactions',
+          folder: `MovieFlix/reactions/${session.user.id}`,
           format: 'mp4',
           quality: 'auto',
           fetch_format: 'auto',

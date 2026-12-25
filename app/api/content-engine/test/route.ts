@@ -9,9 +9,22 @@
  */
 
 import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/features/authentication/services/auth";
+import { isAdminEmail } from "@/lib/admin";
 import ContentEngine, { CarouselAllocationEngine, GlobalDeduplicationRegistry } from "@/services/content-engine";
 
 export async function GET() {
+  if (process.env.NODE_ENV === "production") {
+    const session = await getServerSession(authOptions);
+    if (!session?.user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (session.user.role !== "admin" || !isAdminEmail(session.user.email)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+  }
+
   const startTime = Date.now();
   const testResults: any = {
     timestamp: new Date().toISOString(),

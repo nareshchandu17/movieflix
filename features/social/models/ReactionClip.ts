@@ -10,6 +10,7 @@ export interface IReactionClipBase {
   showInFeed: boolean;
   showInMoviePage: boolean;
   likesCount: number;
+  likedBy?: mongoose.Types.ObjectId[];
   sharesCount: number;
   viewsCount: number;
   duration: number;
@@ -69,6 +70,10 @@ const ReactionClipSchema = new Schema<IReactionClipBase>(
     likesCount: {
       type: Number,
       default: 0,
+    },
+    likedBy: {
+      type: [{ type: Schema.Types.ObjectId, ref: "User" }],
+      default: [],
     },
     sharesCount: {
       type: Number,

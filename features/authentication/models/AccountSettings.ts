@@ -22,7 +22,9 @@ const AccountSettingsSchema = new mongoose.Schema({
       enum: ['ALL', 'PG', 'PG-13', 'R', 'TV-MA'],
       default: 'ALL'
     },
-    pin: { type: String }
+    pin: { type: String },
+    pinAttempts: { type: Number, default: 0 },
+    pinLockedUntil: { type: Date, default: null }
   },
   language: {
     display: { type: String, default: 'English' },
