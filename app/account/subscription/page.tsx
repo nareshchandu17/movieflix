@@ -38,6 +38,49 @@ export default function SubscriptionManagePage() {
 
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null);
+  const [invoiceError, setInvoiceError] = useState<string | null>(null);
+
+  const handleInvoiceDownload = async (invoiceId: string) => {
+    setDownloadingInvoiceId(invoiceId);
+    setInvoiceError(null);
+
+    try {
+      const response = await fetch(`/api/invoice/${encodeURIComponent(invoiceId)}`);
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(
+          data?.error || `Unable to download invoice (HTTP ${response.status}).`
+        );
+      }
+
+      const blob = await response.blob();
+      if (!blob.size) {
+        throw new Error("The invoice response was empty.");
+      }
+
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const contentDisposition = response.headers.get("content-disposition");
+      const filename = contentDisposition?.match(/filename="?([^";]+)"?/i)?.[1]
+        || `movieflix-invoice-${invoiceId}.json`;
+
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (downloadError) {
+      setInvoiceError(
+        downloadError instanceof Error
+          ? downloadError.message
+          : "Unable to download invoice."
+      );
+    } finally {
+      setDownloadingInvoiceId(null);
+    }
+  };
 
   if (loading) {
     return (
@@ -209,31 +252,53 @@ export default function SubscriptionManagePage() {
 
                     {!showCancelConfirm ? (
                       <button
-                        onClick={() => setShowCancelConfirm(true)}
+                        onClick={() => {
+                          setCancelError(null);
+                          setShowCancelConfirm(true);
+                        }}
                         className="text-zinc-500 text-sm font-medium hover:text-red-400 transition-colors"
                       >
                         Cancel Subscription
                       </button>
                     ) : (
-                      <div className="flex items-center gap-4">
-                        <p className="text-xs text-red-400 font-medium">Are you sure?</p>
-                        <button
-                          disabled={cancelling}
-                          onClick={async () => {
-                            const res = await cancelSubscription();
-                            if (res.success) setShowCancelConfirm(false);
-                            else setCancelError(res.error || "Failed to cancel");
-                          }}
-                          className="bg-red-600/10 hover:bg-red-600 text-red-500 hover:text-white text-xs font-bold px-4 py-2 rounded-lg transition-all border border-red-500/20"
-                        >
-                          {cancelling ? "Cancelling..." : "Yes, Confirm"}
-                        </button>
-                        <button
-                          onClick={() => setShowCancelConfirm(false)}
-                          className="text-zinc-500 text-xs font-bold hover:text-zinc-300 transition-colors"
-                        >
-                          No, Keep it
-                        </button>
+                      <div className="flex flex-col items-end gap-3">
+                        {cancelError && (
+                          <div
+                            role="alert"
+                            className="flex max-w-md items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+                          >
+                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                            <span>{cancelError}</span>
+                          </div>
+                        )}
+                        <div className="flex items-center gap-4">
+                          <p className="text-xs text-red-400 font-medium">Are you sure?</p>
+                          <button
+                            disabled={cancelling}
+                            onClick={async () => {
+                              setCancelError(null);
+                              const res = await cancelSubscription();
+                              if (res.success) {
+                                setShowCancelConfirm(false);
+                                setCancelError(null);
+                              } else {
+                                setCancelError(res.error || "Failed to cancel");
+                              }
+                            }}
+                            className="bg-red-600/10 hover:bg-red-600 text-red-500 hover:text-white text-xs font-bold px-4 py-2 rounded-lg transition-all border border-red-500/20"
+                          >
+                            {cancelling ? "Cancelling..." : "Yes, Confirm"}
+                          </button>
+                          <button
+                            onClick={() => {
+                              setShowCancelConfirm(false);
+                              setCancelError(null);
+                            }}
+                            className="text-zinc-500 text-xs font-bold hover:text-zinc-300 transition-colors"
+                          >
+                            No, Keep it
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -252,6 +317,15 @@ export default function SubscriptionManagePage() {
                 <History className="w-5 h-5 text-zinc-500" />
                 <h2 className="text-xl font-bold text-white">Billing History</h2>
               </div>
+              {invoiceError && (
+                <div
+                  role="alert"
+                  className="mx-6 mt-4 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300"
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <p>{invoiceError}</p>
+                </div>
+              )}
               <div className="overflow-x-auto">
                 <table className="w-full text-left">
                   <thead>
@@ -271,8 +345,14 @@ export default function SubscriptionManagePage() {
                         </td>
                       </tr>
                     ) : (
-                      payments.map((p, i) => (
-                        <tr key={i} className="hover:bg-zinc-800/20 group transition-colors">
+                      payments.map((p, i) => {
+                        const invoiceId = (p as typeof p & { _id?: string })._id;
+                        const isDownloading = Boolean(
+                          invoiceId && downloadingInvoiceId === invoiceId
+                        );
+
+                        return (
+                        <tr key={invoiceId || i} className="hover:bg-zinc-800/20 group transition-colors">
                           <td className="px-6 py-4 text-sm text-zinc-400">
                             {new Date(p.createdAt).toLocaleDateString()}
                           </td>
@@ -297,12 +377,24 @@ export default function SubscriptionManagePage() {
                             </span>
                           </td>
                           <td className="px-6 py-4 text-right">
-                            <button className="text-zinc-500 hover:text-white transition-colors">
-                              <Download className="w-4 h-4 ml-auto" />
+                            <button
+                              type="button"
+                              aria-label="Download invoice"
+                              title={invoiceId ? "Download invoice" : "Invoice unavailable"}
+                              disabled={!invoiceId || downloadingInvoiceId !== null}
+                              onClick={() => invoiceId && handleInvoiceDownload(invoiceId)}
+                              className="text-zinc-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
+                            >
+                              {isDownloading ? (
+                                <RefreshCw className="w-4 h-4 ml-auto animate-spin" />
+                              ) : (
+                                <Download className="w-4 h-4 ml-auto" />
+                              )}
                             </button>
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>

@@ -151,7 +151,8 @@ export default function ContinueWatchingSeries({ title = "Continue Watching" }: 
                   onClick={() => router.push(`/watch/${item.id}`)}
                 >
                   <Image
-                    src={item.backdropPath ? `https://image.tmdb.org/t/p/w780${item.backdropPath}` : '/placeholder-backdrop.jpg'}
+                    src={item.backdropPath ? `https://image.tmdb.org/t/p/w780${item.backdropPath}` : '/placeholders/placeholder-backdrop.svg'}
+                    unoptimized={!item.backdropPath}
                     alt={item.title}
                     fill
                     className="object-cover transition-transform duration-700 group-hover/card:scale-110 opacity-70 group-hover/card:opacity-90"
